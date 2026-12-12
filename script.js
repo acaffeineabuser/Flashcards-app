@@ -95,7 +95,6 @@ function saveData() {
 // ---------- State ----------
 let data = loadData();
 let queue = [];          // card ids still to study this round
-let sessionTotal = 0;
 let showingBack = false;
 let editingId = null;
 let emptyAction = null;
@@ -156,8 +155,9 @@ const cardText = $("cardText");
 const progressEl = $("progress");
 const barFill = $("barFill");
 const flipBtn = $("flipBtn");
-const againBtn = $("againBtn");
-const gotItBtn = $("gotItBtn");
+const intervalWrap = $("intervalWrap");
+const intervalBtns = document.querySelectorAll(".interval-btn");
+const resizer = $("resizer");
 const cardForm = $("cardForm");
 const frontInput = $("frontInput");
 const backInput = $("backInput");
@@ -564,13 +564,68 @@ $("tabStudy").addEventListener("click", function () { showTab("study"); });
 $("tabManage").addEventListener("click", function () { showTab("manage"); });
 
 // ---------- Study ----------
+// Every card remembers when it is next due (card.due, in milliseconds).
+// A card with no due time is new and counts as due right now.
+// The queue holds the ids of the cards that are due, in the order they will show.
+
+function dueAt(card) {
+  return typeof card.due === "number" && isFinite(card.due) ? card.due : 0;
+}
+
+function isDue(card) {
+  return dueAt(card) <= Date.now();
+}
+
+function plural(n, word) {
+  return n + " " + word + (n === 1 ? "" : "s");
+}
+
+// "45 seconds", "12 minutes", "3 hours 20 minutes", "1 day 2 hours"
+function formatWait(ms) {
+  const totalSec = Math.max(1, Math.ceil(ms / 1000));
+  if (totalSec < 60) return plural(totalSec, "second");
+
+  const totalMin = Math.ceil(totalSec / 60);
+  if (totalMin < 60) return plural(totalMin, "minute");
+
+  const totalHr = Math.floor(totalMin / 60);
+  const min = totalMin % 60;
+  if (totalHr < 24) return plural(totalHr, "hour") + (min ? " " + plural(min, "minute") : "");
+
+  const days = Math.floor(totalHr / 24);
+  const hr = totalHr % 24;
+  return plural(days, "day") + (hr ? " " + plural(hr, "hour") : "");
+}
+
+function nextDueMs(deck) {
+  const now = Date.now();
+  let next = Infinity;
+  deck.cards.forEach(function (c) {
+    const d = dueAt(c);
+    if (d > now && d < next) next = d;
+  });
+  return next === Infinity ? null : next - now;
+}
+
 function startSession() {
   const deck = currentDeck();
-  const ids = deck ? deck.cards.map(function (c) { return c.id; }) : [];
+  const ids = deck ? deck.cards.filter(isDue).map(function (c) { return c.id; }) : [];
   queue = $("shuffleBox").checked ? shuffle(ids) : ids;
-  sessionTotal = queue.length;
   showingBack = false;
   renderStudy();
+}
+
+// Adds cards that have just come due to the end of the queue.
+// Returns true if any were added.
+function refreshQueue() {
+  const deck = currentDeck();
+  if (!deck) return false;
+  const known = new Set(queue);
+  const fresh = deck.cards
+    .filter(function (c) { return isDue(c) && !known.has(c.id); })
+    .sort(function (a, b) { return dueAt(a) - dueAt(b); });
+  fresh.forEach(function (c) { queue.push(c.id); });
+  return fresh.length > 0;
 }
 
 function currentCard() {
@@ -582,17 +637,19 @@ function currentCard() {
 function renderStudy() {
   const deck = currentDeck();
 
-  againBtn.classList.add("hidden");
-  gotItBtn.classList.add("hidden");
+  intervalWrap.classList.add("hidden");
   flipBtn.classList.remove("hidden");
 
   if (!deck) return;
 
+  const total = deck.cards.length;
+  const scheduled = deck.cards.filter(function (c) { return !isDue(c); }).length;
   const card = currentCard();
 
-  if (deck.cards.length === 0) {
+  barFill.style.width = (total > 0 ? (scheduled / total) * 100 : 0) + "%";
+
+  if (total === 0) {
     progressEl.textContent = "";
-    barFill.style.width = "0%";
     cardLabel.textContent = "";
     cardText.textContent = "This deck has no cards yet. Open the Cards tab to add some.";
     flipBtn.classList.add("hidden");
@@ -600,24 +657,23 @@ function renderStudy() {
   }
 
   if (!card) {
-    progressEl.textContent = "Round complete";
-    barFill.style.width = "100%";
+    const wait = nextDueMs(deck);
+    progressEl.textContent = plural(scheduled, "card") + " scheduled for later";
     cardLabel.textContent = "";
-    cardText.textContent = "All done. Select Restart to go through the deck again.";
+    cardText.textContent = wait === null
+      ? "No cards are due right now."
+      : "You're caught up. The next card is due in " + formatWait(wait) + ".";
     flipBtn.classList.add("hidden");
     return;
   }
 
-  const done = sessionTotal - queue.length;
-  progressEl.textContent = done + " of " + sessionTotal + " mastered";
-  barFill.style.width = (sessionTotal > 0 ? (done / sessionTotal) * 100 : 0) + "%";
+  progressEl.textContent = queue.length + " due now, " + scheduled + " scheduled for later";
   cardLabel.textContent = showingBack ? "Back" : "Front";
   cardText.textContent = showingBack ? card.back : card.front;
 
   if (showingBack) {
     flipBtn.classList.add("hidden");
-    againBtn.classList.remove("hidden");
-    gotItBtn.classList.remove("hidden");
+    intervalWrap.classList.remove("hidden");
   }
 }
 
@@ -627,20 +683,56 @@ function flip() {
   renderStudy();
 }
 
-function answer(gotIt) {
-  if (!currentCard() || !showingBack) return;
-  const id = queue.shift();
-  if (!gotIt) queue.push(id);   // missed cards come back at the end
+// Called when the person picks how long until they see this card again.
+function schedule(ms) {
+  const card = currentCard();
+  if (!card || !showingBack) return;
+  card.due = Date.now() + ms;
+  queue.shift();
   showingBack = false;
+  saveData();
   renderStudy();
+}
+
+// Once a second: bring back cards whose time is up, and keep the countdown fresh.
+function tick() {
+  if (!currentDeck()) return;
+  const added = refreshQueue();
+  if (added || !currentCard()) renderStudy();
+}
+
+async function resetSchedule() {
+  const deck = currentDeck();
+  if (!deck) return;
+  const waiting = deck.cards.filter(function (c) { return !isDue(c); }).length;
+  if (waiting === 0) {
+    startSession();
+    return;
+  }
+  const ok = await openDialog({
+    title: "Reset review times?",
+    message: 'Every card in "' + deck.name + '" will be due right now. The times you picked are cleared.',
+    okLabel: "Reset times",
+    danger: true
+  });
+  if (!ok) return;
+  deck.cards.forEach(function (c) { delete c.due; });
+  saveData();
+  startSession();
 }
 
 cardEl.addEventListener("click", flip);
 flipBtn.addEventListener("click", flip);
-againBtn.addEventListener("click", function () { answer(false); });
-gotItBtn.addEventListener("click", function () { answer(true); });
-$("restartBtn").addEventListener("click", startSession);
+intervalBtns.forEach(function (btn) {
+  btn.addEventListener("click", function () { schedule(Number(btn.dataset.ms)); });
+});
+$("resetBtn").addEventListener("click", resetSchedule);
 $("shuffleBox").addEventListener("change", startSession);
+
+setInterval(tick, 1000);
+document.addEventListener("visibilitychange", function () {
+  if (!document.hidden) tick();
+});
 
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape" && !dialogEl.open && sidebarEl.classList.contains("open")) {
@@ -651,6 +743,7 @@ document.addEventListener("keydown", function (e) {
 
   const tag = (e.target.tagName || "").toLowerCase();
   if (tag === "input" || tag === "textarea" || tag === "select") return;
+  if (e.target === resizer) return;
   if (!currentDeck() || studyView.classList.contains("hidden")) return;
 
   if (e.key === " " && tag !== "button") {
@@ -659,10 +752,8 @@ document.addEventListener("keydown", function (e) {
   } else if (e.key === "Enter" && e.target === cardEl) {
     e.preventDefault();
     flip();
-  } else if (e.key === "ArrowRight") {
-    answer(true);
-  } else if (e.key === "ArrowLeft") {
-    answer(false);
+  } else if (/^[1-4]$/.test(e.key) && showingBack) {
+    schedule(Number(intervalBtns[Number(e.key) - 1].dataset.ms));
   }
 });
 
@@ -832,6 +923,88 @@ $("importFile").addEventListener("change", function (e) {
   reader.readAsText(file);
   e.target.value = "";
 });
+
+// ---------- Resizable sidebar ----------
+const SIDEBAR_KEY = "flashcards-sidebar-width";
+const SIDEBAR_MIN = 220;
+const SIDEBAR_MAX = 520;
+const SIDEBAR_DEFAULT = 280;
+
+const appEl = document.querySelector(".app");
+let sidebarWidth = SIDEBAR_DEFAULT;   // the width the person chose
+
+try {
+  const stored = Number(localStorage.getItem(SIDEBAR_KEY));
+  if (stored >= SIDEBAR_MIN && stored <= SIDEBAR_MAX) sidebarWidth = stored;
+} catch (e) {
+  // keep the default width
+}
+
+// Shows the chosen width, shrunk if the window is too narrow for it.
+function applySidebarWidth() {
+  const shown = Math.min(sidebarWidth, Math.max(SIDEBAR_MIN, Math.floor(window.innerWidth * 0.6)));
+  appEl.style.setProperty("--side-w", shown + "px");
+  resizer.setAttribute("aria-valuenow", String(shown));
+}
+
+function setSidebarWidth(width, save) {
+  sidebarWidth = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.round(width)));
+  applySidebarWidth();
+  if (save) {
+    try {
+      localStorage.setItem(SIDEBAR_KEY, String(sidebarWidth));
+    } catch (e) {
+      // the width just won't be remembered
+    }
+  }
+}
+
+let dragging = false;
+let dragStartX = 0;
+let dragStartWidth = 0;
+
+resizer.addEventListener("pointerdown", function (e) {
+  if (e.button !== undefined && e.button !== 0) return;
+  dragging = true;
+  dragStartX = e.clientX;
+  dragStartWidth = sidebarEl.getBoundingClientRect().width;
+  resizer.setPointerCapture(e.pointerId);
+  document.body.classList.add("resizing");
+  e.preventDefault();
+});
+
+resizer.addEventListener("pointermove", function (e) {
+  if (!dragging) return;
+  setSidebarWidth(dragStartWidth + (e.clientX - dragStartX), false);
+});
+
+function endDrag(e) {
+  if (!dragging) return;
+  dragging = false;
+  document.body.classList.remove("resizing");
+  try { resizer.releasePointerCapture(e.pointerId); } catch (err) { /* already released */ }
+  setSidebarWidth(sidebarWidth, true);
+}
+
+resizer.addEventListener("pointerup", endDrag);
+resizer.addEventListener("pointercancel", endDrag);
+
+resizer.addEventListener("keydown", function (e) {
+  if (e.key === "ArrowLeft") {
+    e.preventDefault();
+    setSidebarWidth(sidebarWidth - 16, true);
+  } else if (e.key === "ArrowRight") {
+    e.preventDefault();
+    setSidebarWidth(sidebarWidth + 16, true);
+  }
+});
+
+resizer.addEventListener("dblclick", function () {
+  setSidebarWidth(SIDEBAR_DEFAULT, true);
+});
+
+window.addEventListener("resize", applySidebarWidth);
+applySidebarWidth();
 
 // ---------- Start ----------
 startSession();
