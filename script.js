@@ -161,6 +161,7 @@ const resizer = $("resizer");
 const settingsDialog = $("settingsDialog");
 const settingsForm = $("settingsForm");
 const settingsError = $("settingsError");
+const midnightToggle = $("midnightToggle");
 const intervalValues = document.querySelectorAll(".interval-input");
 const intervalUnits = document.querySelectorAll(".interval-unit");
 const cardForm = $("cardForm");
@@ -573,8 +574,25 @@ $("tabManage").addEventListener("click", function () { showTab("manage"); });
 // A card with no due time is new and counts as due right now.
 // The queue holds the ids of the cards that are due, in the order they will show.
 
-function dueAt(card) {
+// The time the person picked for this card, or 0 for a card with no review time.
+function pickedDueAt(card) {
   return typeof card.due === "number" && isFinite(card.due) ? card.due : 0;
+}
+
+// The first local midnight after the given time.
+function nextMidnightAfter(time) {
+  const d = new Date(time);
+  d.setHours(24, 0, 0, 0);
+  return d.getTime();
+}
+
+// When the card really comes back. With the midnight setting on, that is the picked time
+// or the first midnight after the card was reviewed, whichever is sooner.
+function dueAt(card) {
+  const picked = pickedDueAt(card);
+  if (picked === 0 || !settings.midnightReset) return picked;
+  if (typeof card.rated !== "number" || !isFinite(card.rated)) return picked;
+  return Math.min(picked, nextMidnightAfter(card.rated));
 }
 
 function isDue(card) {
@@ -697,7 +715,9 @@ function schedule(ms) {
   if (!card || !showingBack) return;
   const active = document.activeElement;
   const fromButton = !!active && active.classList.contains("interval-btn");
-  card.due = Date.now() + ms;
+  const now = Date.now();
+  card.due = now + ms;
+  card.rated = now;
   queue.shift();
   showingBack = false;
   saveData();
@@ -728,7 +748,7 @@ async function resetSchedule() {
     danger: true
   });
   if (!ok) return;
-  deck.cards.forEach(function (c) { delete c.due; });
+  deck.cards.forEach(function (c) { delete c.due; delete c.rated; });
   saveData();
   startSession();
 }
@@ -926,6 +946,7 @@ $("importFile").addEventListener("change", function (e) {
     if (!ok) return;
 
     data = imported;
+    backfillRated();
     ensureCurrent();
     saveData();
     cancelEdit();
@@ -950,7 +971,7 @@ function validInterval(ms) {
 }
 
 function loadSettings() {
-  const result = { intervals: DEFAULT_INTERVALS.slice() };
+  const result = { intervals: DEFAULT_INTERVALS.slice(), midnightReset: false };
   try {
     const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY));
     if (parsed && Array.isArray(parsed.intervals) && parsed.intervals.length === 4 &&
@@ -959,6 +980,7 @@ function loadSettings() {
         return Math.round(ms / MINUTE) * MINUTE;
       });
     }
+    if (parsed && parsed.midnightReset === true) result.midnightReset = true;
   } catch (e) {
     // fall back to the defaults
   }
@@ -1009,6 +1031,7 @@ function showSettingsError(message, input) {
 
 $("settingsBtn").addEventListener("click", function () {
   fillSettingsForm(settings.intervals);
+  midnightToggle.checked = settings.midnightReset;
   settingsDialog.showModal();
 });
 
@@ -1039,13 +1062,36 @@ settingsForm.addEventListener("submit", function (e) {
     next.push(Math.round(total / MINUTE) * MINUTE);
   }
 
+  const midnightChanged = midnightToggle.checked !== settings.midnightReset;
   settings.intervals = next;
+  settings.midnightReset = midnightToggle.checked;
   saveSettings();
   applyIntervals();
   settingsDialog.close();
+  // Turning the midnight setting on or off changes which cards are due, so rebuild the queue.
+  if (midnightChanged) startSession();
 });
 
+// Cards scheduled before the midnight setting existed have no "reviewed at" time.
+// Count them as reviewed now, so the midnight rule has a starting point.
+function backfillRated() {
+  const now = Date.now();
+  let changed = false;
+  data.folders.forEach(function (folder) {
+    folder.decks.forEach(function (deck) {
+      deck.cards.forEach(function (card) {
+        if (typeof card.due === "number" && card.due > now && typeof card.rated !== "number") {
+          card.rated = now;
+          changed = true;
+        }
+      });
+    });
+  });
+  if (changed) saveData();
+}
+
 applyIntervals();
+backfillRated();
 
 // ---------- Resizable sidebar ----------
 const SIDEBAR_KEY = "flashcards-sidebar-width";
