@@ -162,6 +162,7 @@ const settingsDialog = $("settingsDialog");
 const settingsForm = $("settingsForm");
 const settingsError = $("settingsError");
 const midnightToggle = $("midnightToggle");
+const darkToggle = $("darkToggle");
 const intervalValues = document.querySelectorAll(".interval-input");
 const intervalUnits = document.querySelectorAll(".interval-unit");
 const cardForm = $("cardForm");
@@ -971,7 +972,7 @@ function validInterval(ms) {
 }
 
 function loadSettings() {
-  const result = { intervals: DEFAULT_INTERVALS.slice(), midnightReset: false };
+  const result = { intervals: DEFAULT_INTERVALS.slice(), midnightReset: false, darkMode: false };
   try {
     const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY));
     if (parsed && Array.isArray(parsed.intervals) && parsed.intervals.length === 4 &&
@@ -981,6 +982,7 @@ function loadSettings() {
       });
     }
     if (parsed && parsed.midnightReset === true) result.midnightReset = true;
+    if (parsed && parsed.darkMode === true) result.darkMode = true;
   } catch (e) {
     // fall back to the defaults
   }
@@ -1032,6 +1034,7 @@ function showSettingsError(message, input) {
 $("settingsBtn").addEventListener("click", function () {
   fillSettingsForm(settings.intervals);
   midnightToggle.checked = settings.midnightReset;
+  darkToggle.checked = settings.darkMode;
   settingsDialog.showModal();
 });
 
@@ -1065,6 +1068,7 @@ settingsForm.addEventListener("submit", function (e) {
   const midnightChanged = midnightToggle.checked !== settings.midnightReset;
   settings.intervals = next;
   settings.midnightReset = midnightToggle.checked;
+  settings.darkMode = darkToggle.checked;
   saveSettings();
   applyIntervals();
   settingsDialog.close();
@@ -1089,6 +1093,21 @@ function backfillRated() {
   });
   if (changed) saveData();
 }
+
+// Dark mode: colours switch with a data-theme attribute on <html>.
+// A small script in the page head applies the saved choice before the first paint.
+function applyTheme(dark) {
+  if (dark) document.documentElement.setAttribute("data-theme", "dark");
+  else document.documentElement.removeAttribute("data-theme");
+}
+
+// Preview the choice while the settings dialog is open.
+darkToggle.addEventListener("change", function () { applyTheme(darkToggle.checked); });
+
+// However the dialog closes (Save, Cancel or Escape), show the saved choice.
+settingsDialog.addEventListener("close", function () { applyTheme(settings.darkMode); });
+
+applyTheme(settings.darkMode);
 
 applyIntervals();
 backfillRated();
