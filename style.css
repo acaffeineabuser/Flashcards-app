@@ -1,12 +1,13 @@
 /* ---------- Tokens ---------- */
+/* White is the default. Dark mode is switched on in Settings (data-theme="dark" on <html>). */
 :root {
   color-scheme: light;
 
-  --bg: #e9edf2;
-  --surface: #f8fafc;
+  --bg: #ffffff;
+  --surface: #ffffff;
   --text: #18202b;
   --muted: #556274;
-  --border: #c9d2de;
+  --border: #d5dbe4;
   --hover: rgba(24, 32, 43, 0.06);
 
   --accent: #2a5db0;
@@ -17,50 +18,57 @@
   --danger-ink: #ffffff;
   --warn: #a8680f;
 
-  /* Sidebar: a dark filing cabinet in both themes */
-  --side-bg: #16202c;
-  --side-text: #dfe6ee;
-  --side-muted: #93a3b6;
-  --side-hover: rgba(255, 255, 255, 0.07);
-  --side-active: #263a52;
-  --side-line: rgba(255, 255, 255, 0.14);
+  /* Sidebar */
+  --side-bg: #f6f7f9;
+  --side-text: #1f2937;
+  --side-strong: #0f1722;
+  --side-muted: #5b677a;
+  --side-hover: rgba(24, 32, 43, 0.06);
+  --side-active: #e3e9f2;
+  --side-line: rgba(24, 32, 43, 0.12);
+  --side-focus: #2a5db0;
 
-  /* The index card itself */
+  /* The index card itself stays paper-white in both themes */
   --paper: #fbfcfe;
   --paper-ink: #1a2230;
   --paper-muted: #667487;
+  --paper-border: #d3d9e2;
   --rule-red: #d4453b;
   --rule-blue: #cfe0f1;
   --line: 2rem;
 
-  --shadow: 0 1px 2px rgba(15, 25, 40, 0.18), 0 8px 20px rgba(15, 25, 40, 0.1);
+  --shadow: 0 1px 2px rgba(15, 25, 40, 0.14), 0 6px 16px rgba(15, 25, 40, 0.08);
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
+:root[data-theme="dark"] {
+  color-scheme: dark;
 
-    --bg: #11161d;
-    --surface: #1a212b;
-    --text: #e6ebf2;
-    --muted: #9aa7b8;
-    --border: #2a3441;
-    --hover: rgba(255, 255, 255, 0.07);
+  --bg: #11161d;
+  --surface: #1a212b;
+  --text: #e6ebf2;
+  --muted: #9aa7b8;
+  --border: #2a3441;
+  --hover: rgba(255, 255, 255, 0.07);
 
-    --accent: #7fa8ee;
-    --accent-ink: #0b1a33;
-    --good: #6cc59a;
-    --good-ink: #06251a;
-    --danger: #ef8478;
-    --danger-ink: #2d0b07;
-    --warn: #e3b45c;
+  --accent: #7fa8ee;
+  --accent-ink: #0b1a33;
+  --good: #6cc59a;
+  --good-ink: #06251a;
+  --danger: #ef8478;
+  --danger-ink: #2d0b07;
+  --warn: #e3b45c;
 
-    --side-bg: #0c1218;
-    --side-active: #1d2a3a;
+  --side-bg: #0c1218;
+  --side-text: #dfe6ee;
+  --side-strong: #ffffff;
+  --side-muted: #93a3b6;
+  --side-hover: rgba(255, 255, 255, 0.07);
+  --side-active: #1d2a3a;
+  --side-line: rgba(255, 255, 255, 0.14);
+  --side-focus: #9bbcf2;
 
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 24px rgba(0, 0, 0, 0.4);
-  }
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 24px rgba(0, 0, 0, 0.4);
 }
 
 /* ---------- Base ---------- */
@@ -93,7 +101,7 @@ svg {
 }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sidebar :focus-visible { outline-color: #9bbcf2; }
+.sidebar :focus-visible { outline-color: var(--side-focus); }
 
 /* ---------- Buttons ---------- */
 .btn {
@@ -162,7 +170,7 @@ svg {
   font-size: 1.15rem;
   font-weight: 700;
   letter-spacing: -0.01em;
-  color: #fff;
+  color: var(--side-strong);
 }
 
 .sidebar .btn {
@@ -227,7 +235,7 @@ svg {
 .row:hover .row-count, .row:focus-within .row-count { display: none; }
 
 .row-actions .icon-btn { color: var(--side-muted); width: 26px; height: 26px; }
-.row-actions .icon-btn:hover { background: var(--side-line); color: #fff; }
+.row-actions .icon-btn:hover { background: var(--side-line); color: var(--side-strong); }
 
 @media (hover: none) {
   .row-actions { display: flex; }
@@ -247,7 +255,7 @@ svg {
 
 .deck-row .row-main { padding: 6px 8px; font-size: 0.95rem; }
 .deck-row.active { background: var(--side-active); box-shadow: inset 3px 0 0 var(--rule-red); }
-.deck-row.active .row-main { color: #fff; font-weight: 600; }
+.deck-row.active .row-main { color: var(--side-strong); font-weight: 600; }
 
 .add-deck {
   display: flex;
@@ -694,10 +702,12 @@ dialog h4 { margin: 18px 0 4px; font-size: 1rem; }
   transition: transform 0.15s ease;
 }
 
-@media (prefers-color-scheme: dark) {
-  .switch-ui { background: #566275; }
-}
+:root[data-theme="dark"] .switch-ui { background: #566275; }
 
 .switch input:checked + .switch-ui { background: var(--accent); }
 .switch input:checked + .switch-ui::after { background: var(--accent-ink); transform: translateX(18px); }
 .switch input:focus-visible + .switch-ui { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- White theme details ---------- */
+.sidebar { border-right: 1px solid var(--side-line); }
+.card { border: 1px solid var(--paper-border); }
