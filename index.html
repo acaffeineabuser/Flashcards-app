@@ -181,6 +181,20 @@
         <button type="button" id="restoreDefaultsBtn" class="btn small">Restore defaults</button>
       </section>
 
+      <section class="settings-section" aria-labelledby="midnightTitle">
+        <h4 id="midnightTitle">Midnight reset</h4>
+        <div class="switch-row">
+          <div class="switch-text">
+            <label for="midnightToggle">Reset time limits at midnight</label>
+            <p id="midnightHelp" class="switch-help">When this is on, every card you have reviewed also comes back at midnight, even if the time you picked has not passed yet. Cards due sooner still come back sooner.</p>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="midnightToggle" role="switch" aria-describedby="midnightHelp">
+            <span class="switch-ui" aria-hidden="true"></span>
+          </span>
+        </div>
+      </section>
+
       <div class="dialog-buttons">
         <button type="button" id="settingsCancel" class="btn">Cancel</button>
         <button type="submit" class="btn primary">Save</button>
