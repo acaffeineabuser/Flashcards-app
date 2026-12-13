@@ -158,6 +158,11 @@ const flipBtn = $("flipBtn");
 const intervalWrap = $("intervalWrap");
 const intervalBtns = document.querySelectorAll(".interval-btn");
 const resizer = $("resizer");
+const settingsDialog = $("settingsDialog");
+const settingsForm = $("settingsForm");
+const settingsError = $("settingsError");
+const intervalValues = document.querySelectorAll(".interval-input");
+const intervalUnits = document.querySelectorAll(".interval-unit");
 const cardForm = $("cardForm");
 const frontInput = $("frontInput");
 const backInput = $("backInput");
@@ -679,19 +684,26 @@ function renderStudy() {
 
 function flip() {
   if (!currentCard()) return;
+  const fromButton = document.activeElement === flipBtn;
   showingBack = !showingBack;
   renderStudy();
+  // The Flip button hides once the card is flipped, so keep keyboard focus on the card.
+  if (fromButton) cardEl.focus({ preventScroll: true });
 }
 
 // Called when the person picks how long until they see this card again.
 function schedule(ms) {
   const card = currentCard();
   if (!card || !showingBack) return;
+  const active = document.activeElement;
+  const fromButton = !!active && active.classList.contains("interval-btn");
   card.due = Date.now() + ms;
   queue.shift();
   showingBack = false;
   saveData();
   renderStudy();
+  // The time buttons hide after a choice, so keep keyboard focus on the card.
+  if (fromButton) cardEl.focus({ preventScroll: true });
 }
 
 // Once a second: bring back cards whose time is up, and keep the countdown fresh.
@@ -739,7 +751,7 @@ document.addEventListener("keydown", function (e) {
     closeSidebar();
     return;
   }
-  if (dialogEl.open) return;
+  if (dialogEl.open || settingsDialog.open) return;
 
   const tag = (e.target.tagName || "").toLowerCase();
   if (tag === "input" || tag === "textarea" || tag === "select") return;
@@ -923,6 +935,117 @@ $("importFile").addEventListener("change", function (e) {
   reader.readAsText(file);
   e.target.value = "";
 });
+
+// ---------- Settings ----------
+const SETTINGS_KEY = "flashcards-settings-v1";
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const DEFAULT_INTERVALS = [MINUTE, 30 * MINUTE, HOUR, DAY];
+const MIN_INTERVAL = MINUTE;
+const MAX_INTERVAL = 365 * DAY;
+
+function validInterval(ms) {
+  return typeof ms === "number" && isFinite(ms) && ms >= MIN_INTERVAL && ms <= MAX_INTERVAL;
+}
+
+function loadSettings() {
+  const result = { intervals: DEFAULT_INTERVALS.slice() };
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY));
+    if (parsed && Array.isArray(parsed.intervals) && parsed.intervals.length === 4 &&
+        parsed.intervals.every(validInterval)) {
+      result.intervals = parsed.intervals.map(function (ms) {
+        return Math.round(ms / MINUTE) * MINUTE;
+      });
+    }
+  } catch (e) {
+    // fall back to the defaults
+  }
+  return result;
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch (e) {
+    // the settings just won't be remembered
+  }
+}
+
+let settings = loadSettings();
+
+// "1 minute", "90 minutes", "12 hours", "1 day"
+function intervalLabel(ms) {
+  if (ms % DAY === 0) return plural(ms / DAY, "day");
+  if (ms % HOUR === 0) return plural(ms / HOUR, "hour");
+  return plural(Math.round(ms / MINUTE), "minute");
+}
+
+// Puts the chosen times on the four buttons that appear after flipping a card.
+function applyIntervals() {
+  intervalBtns.forEach(function (btn, i) {
+    btn.dataset.ms = String(settings.intervals[i]);
+    btn.textContent = intervalLabel(settings.intervals[i]);
+  });
+}
+
+function fillSettingsForm(intervals) {
+  intervals.forEach(function (ms, i) {
+    let unit = MINUTE;
+    if (ms % DAY === 0) unit = DAY;
+    else if (ms % HOUR === 0) unit = HOUR;
+    intervalValues[i].value = String(ms / unit);
+    intervalUnits[i].value = String(unit);
+  });
+  settingsError.classList.add("hidden");
+}
+
+function showSettingsError(message, input) {
+  settingsError.textContent = message;
+  settingsError.classList.remove("hidden");
+  if (input) input.focus();
+}
+
+$("settingsBtn").addEventListener("click", function () {
+  fillSettingsForm(settings.intervals);
+  settingsDialog.showModal();
+});
+
+$("settingsCancel").addEventListener("click", function () { settingsDialog.close(); });
+
+$("restoreDefaultsBtn").addEventListener("click", function () {
+  fillSettingsForm(DEFAULT_INTERVALS);
+});
+
+settingsForm.addEventListener("submit", function (e) {
+  e.preventDefault();
+  const next = [];
+
+  for (let i = 0; i < 4; i++) {
+    const raw = intervalValues[i].value.trim();
+    const value = Number(raw);
+    const total = value * Number(intervalUnits[i].value);
+    const name = "Button " + (i + 1);
+
+    if (raw === "" || !isFinite(value) || total < MIN_INTERVAL) {
+      showSettingsError(name + ": enter a time of at least 1 minute.", intervalValues[i]);
+      return;
+    }
+    if (total > MAX_INTERVAL) {
+      showSettingsError(name + ": enter a time of 365 days or less.", intervalValues[i]);
+      return;
+    }
+    next.push(Math.round(total / MINUTE) * MINUTE);
+  }
+
+  settings.intervals = next;
+  saveSettings();
+  applyIntervals();
+  settingsDialog.close();
+});
+
+applyIntervals();
 
 // ---------- Resizable sidebar ----------
 const SIDEBAR_KEY = "flashcards-sidebar-width";
