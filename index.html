@@ -4,6 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Flashcards</title>
+  <script>
+    // Apply the saved theme before the page paints, so dark mode does not flash white.
+    try {
+      var saved = JSON.parse(localStorage.getItem("flashcards-settings-v1"));
+      if (saved && saved.darkMode === true) document.documentElement.setAttribute("data-theme", "dark");
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -190,6 +197,20 @@
           </div>
           <span class="switch">
             <input type="checkbox" id="midnightToggle" role="switch" aria-describedby="midnightHelp">
+            <span class="switch-ui" aria-hidden="true"></span>
+          </span>
+        </div>
+      </section>
+
+      <section class="settings-section" aria-labelledby="appearanceTitle">
+        <h4 id="appearanceTitle">Appearance</h4>
+        <div class="switch-row">
+          <div class="switch-text">
+            <label for="darkToggle">Dark mode</label>
+            <p id="darkHelp" class="switch-help">Use a dark background instead of white.</p>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="darkToggle" role="switch" aria-describedby="darkHelp">
             <span class="switch-ui" aria-hidden="true"></span>
           </span>
         </div>
