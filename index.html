@@ -32,6 +32,7 @@
 
     <!-- MAIN CONTENT -->
     <div class="content">
+      <button id="settingsBtn" type="button" class="icon-btn settings-btn" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       <div class="page">
         <header class="topbar">
           <button id="menuBtn" type="button" class="icon-btn menu-btn" aria-label="Open folders">
@@ -128,7 +129,65 @@
     </form>
   </dialog>
 
+    <!-- Settings -->
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+    <form id="settingsForm" novalidate>
+      <h3 id="settingsTitle">Settings</h3>
+
+      <section class="settings-section" aria-labelledby="reviewTimesTitle">
+        <h4 id="reviewTimesTitle">Review times</h4>
+        <p>Choose how long until a card comes back for each of the four buttons you see after flipping a card.</p>
+
+        <div class="time-rows">
+          <div class="time-row">
+            <label for="intervalValue0">Button 1</label>
+            <input id="intervalValue0" class="interval-input" type="number" step="any" min="0" inputmode="decimal">
+            <select id="intervalUnit0" class="interval-unit" aria-label="Button 1 unit">
+              <option value="60000">minutes</option>
+              <option value="3600000">hours</option>
+              <option value="86400000">days</option>
+            </select>
+          </div>
+          <div class="time-row">
+            <label for="intervalValue1">Button 2</label>
+            <input id="intervalValue1" class="interval-input" type="number" step="any" min="0" inputmode="decimal">
+            <select id="intervalUnit1" class="interval-unit" aria-label="Button 2 unit">
+              <option value="60000">minutes</option>
+              <option value="3600000">hours</option>
+              <option value="86400000">days</option>
+            </select>
+          </div>
+          <div class="time-row">
+            <label for="intervalValue2">Button 3</label>
+            <input id="intervalValue2" class="interval-input" type="number" step="any" min="0" inputmode="decimal">
+            <select id="intervalUnit2" class="interval-unit" aria-label="Button 3 unit">
+              <option value="60000">minutes</option>
+              <option value="3600000">hours</option>
+              <option value="86400000">days</option>
+            </select>
+          </div>
+          <div class="time-row">
+            <label for="intervalValue3">Button 4</label>
+            <input id="intervalValue3" class="interval-input" type="number" step="any" min="0" inputmode="decimal">
+            <select id="intervalUnit3" class="interval-unit" aria-label="Button 4 unit">
+              <option value="60000">minutes</option>
+              <option value="3600000">hours</option>
+              <option value="86400000">days</option>
+            </select>
+          </div>
+        </div>
+
+        <p id="settingsError" class="form-error hidden" role="alert"></p>
+        <button type="button" id="restoreDefaultsBtn" class="btn small">Restore defaults</button>
+      </section>
+
+      <div class="dialog-buttons">
+        <button type="button" id="settingsCancel" class="btn">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="script.js"></script>
 </body>
 </html>
-
