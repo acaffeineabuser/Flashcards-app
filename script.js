@@ -1,784 +1,1485 @@
-/* ---------- Tokens ---------- */
-/* White is the default. Dark mode is switched on in Settings (data-theme="dark" on <html>). */
-:root {
-  color-scheme: light;
+// ---------- Storage ----------
+const STORAGE_KEY = "flashcards-data-v2";
+const OLD_STORAGE_KEY = "flashcards-data-v1"; // before folders existed
 
-  --bg: #ffffff;
-  --surface: #ffffff;
-  --text: #18202b;
-  --muted: #556274;
-  --border: #d5dbe4;
-  --hover: rgba(24, 32, 43, 0.06);
-
-  --accent: #2a5db0;
-  --accent-ink: #ffffff;
-  --good: #2c7a58;
-  --good-ink: #ffffff;
-  --danger: #c23b30;
-  --danger-ink: #ffffff;
-  --warn: #a8680f;
-
-  /* Sidebar */
-  --side-bg: #f6f7f9;
-  --side-text: #1f2937;
-  --side-strong: #0f1722;
-  --side-muted: #5b677a;
-  --side-hover: rgba(24, 32, 43, 0.06);
-  --side-active: #e3e9f2;
-  --side-line: rgba(24, 32, 43, 0.12);
-  --side-focus: #2a5db0;
-
-  /* The index card itself stays paper-white in both themes */
-  --paper: #fbfcfe;
-  --paper-ink: #1a2230;
-  --paper-muted: #667487;
-  --paper-border: #d3d9e2;
-  --rule-red: #d4453b;
-  --rule-blue: #cfe0f1;
-  --line: 2rem;
-
-  --shadow: 0 1px 2px rgba(15, 25, 40, 0.14), 0 6px 16px rgba(15, 25, 40, 0.08);
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
-:root[data-theme="dark"] {
-  color-scheme: dark;
-
-  --bg: #11161d;
-  --surface: #1a212b;
-  --text: #e6ebf2;
-  --muted: #9aa7b8;
-  --border: #2a3441;
-  --hover: rgba(255, 255, 255, 0.07);
-
-  --accent: #7fa8ee;
-  --accent-ink: #0b1a33;
-  --good: #6cc59a;
-  --good-ink: #06251a;
-  --danger: #ef8478;
-  --danger-ink: #2d0b07;
-  --warn: #e3b45c;
-
-  --side-bg: #0c1218;
-  --side-text: #dfe6ee;
-  --side-strong: #ffffff;
-  --side-muted: #93a3b6;
-  --side-hover: rgba(255, 255, 255, 0.07);
-  --side-active: #1d2a3a;
-  --side-line: rgba(255, 255, 255, 0.14);
-  --side-focus: #9bbcf2;
-
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 24px rgba(0, 0, 0, 0.4);
+function defaultData() {
+  const deckId = uid();
+  return {
+    version: 2,
+    currentDeckId: deckId,
+    folders: [
+      {
+        id: uid(),
+        name: "My folder",
+        collapsed: false,
+        decks: [{ id: deckId, name: "My first deck", cards: [] }]
+      }
+    ]
+  };
 }
 
-/* ---------- Base ---------- */
-* { box-sizing: border-box; }
-
-html, body { height: 100%; }
-
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--sans);
-  line-height: 1.5;
+function validDeck(d) {
+  return !!d && typeof d.id === "string" && typeof d.name === "string" && Array.isArray(d.cards) &&
+    d.cards.every(function (c) {
+      return !!c && typeof c.id === "string" && typeof c.front === "string" && typeof c.back === "string";
+    });
 }
 
-.hidden { display: none !important; }
+// Accepts the current format, or the older format (decks with no folders),
+// and returns valid current-format data. Returns null if the input is unusable.
+function normalizeData(parsed) {
+  if (!parsed || typeof parsed !== "object") return null;
 
-button, select, input, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; }
-
-svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sidebar :focus-visible { outline-color: var(--side-focus); }
-
-/* ---------- Buttons ---------- */
-.btn {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px 14px;
-  line-height: 1.3;
-}
-.btn:hover { border-color: var(--accent); }
-.btn.small { padding: 5px 10px; font-size: 0.85rem; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.btn.good { background: var(--good); border-color: var(--good); color: var(--good-ink); }
-.btn.danger { color: var(--danger); border-color: var(--danger); }
-.btn.danger-solid { background: var(--danger); border-color: var(--danger); color: var(--danger-ink); }
-
-.icon-btn {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-  color: var(--muted);
-}
-.icon-btn:hover { background: var(--hover); color: var(--text); }
-
-/* ---------- Layout ---------- */
-.app {
-  display: grid;
-  grid-template-columns: var(--side-w, 280px) minmax(0, 1fr);
-  min-height: 100vh;
-}
-
-.content { min-width: 0; }
-
-.page {
-  max-width: 740px;
-  margin: 0 auto;
-  padding: 0 32px 56px;
-}
-
-/* ---------- Sidebar ---------- */
-.sidebar {
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  background: var(--side-bg);
-  color: var(--side-text);
-}
-
-.sidebar-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 18px 14px 12px 18px;
-}
-
-.sidebar-head h1 {
-  margin: 0;
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--side-strong);
-}
-
-.sidebar .btn {
-  background: transparent;
-  border-color: var(--side-line);
-  color: var(--side-text);
-}
-.sidebar .btn:hover { background: var(--side-hover); border-color: var(--side-muted); }
-
-.tree {
-  flex: 1;
-  overflow-y: auto;
-  padding: 4px 10px 14px;
-}
-
-.tree-empty {
-  margin: 8px;
-  color: var(--side-muted);
-  font-size: 0.9rem;
-}
-
-.folder { margin-bottom: 2px; }
-
-.row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  border-radius: 6px;
-}
-.row:hover, .row:focus-within { background: var(--side-hover); }
-
-.row-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-  color: inherit;
-  text-align: left;
-}
-
-.row-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.row-count {
-  font-size: 0.78rem;
-  color: var(--side-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.row-actions { display: none; padding-right: 4px; }
-.row:hover .row-actions, .row:focus-within .row-actions { display: flex; }
-.row:hover .row-count, .row:focus-within .row-count { display: none; }
-
-.row-actions .icon-btn { color: var(--side-muted); width: 26px; height: 26px; }
-.row-actions .icon-btn:hover { background: var(--side-line); color: var(--side-strong); }
-
-@media (hover: none) {
-  .row-actions { display: flex; }
-  .row-count { display: none; }
-}
-
-.folder-row .row-main { font-weight: 600; }
-.chev, .folder-ico { display: grid; place-items: center; color: var(--side-muted); }
-.chev { transition: transform 0.15s ease; }
-.folder-row.open .chev { transform: rotate(90deg); }
-
-.deck-list {
-  margin: 2px 0 8px 17px;
-  padding-left: 8px;
-  border-left: 1px solid var(--side-line);
-}
-
-.deck-row .row-main { padding: 6px 8px; font-size: 0.95rem; }
-.deck-row.active { background: var(--side-active); box-shadow: inset 3px 0 0 var(--rule-red); }
-.deck-row.active .row-main { color: var(--side-strong); font-weight: 600; }
-
-.add-deck {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 5px 8px;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-  color: var(--side-muted);
-  font-size: 0.85rem;
-  text-align: left;
-}
-.add-deck:hover { background: var(--side-hover); color: var(--side-text); }
-
-.sidebar-foot {
-  padding: 12px 14px 14px;
-  border-top: 1px solid var(--side-line);
-}
-.foot-buttons { display: flex; gap: 8px; }
-.foot-buttons .btn { flex: 1; }
-.foot-hint { margin: 10px 0 0; font-size: 0.78rem; line-height: 1.4; color: var(--side-muted); }
-
-/* ---------- Top bar ---------- */
-.topbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 24px 0 14px;
-}
-
-.menu-btn { display: none; color: var(--text); }
-
-.deck-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: 1.75rem;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  line-height: 1.2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.move { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.88rem; }
-
-select {
-  max-width: 200px;
-  padding: 6px 8px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
-/* ---------- Empty state ---------- */
-.empty { padding: 40px 0; max-width: 420px; }
-.empty h3 { margin: 0 0 6px; font-size: 1.25rem; }
-.empty p { margin: 0 0 18px; color: var(--muted); }
-
-/* ---------- Study ---------- */
-.study-options {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14px;
-}
-
-.check { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.9rem; }
-.check input { accent-color: var(--accent); }
-
-.progress-text { min-height: 1.4em; color: var(--muted); font-size: 0.88rem; }
-
-.bar {
-  height: 4px;
-  margin: 6px 0 16px;
-  background: var(--border);
-  border-radius: 99px;
-  overflow: hidden;
-}
-.bar > div { width: 0; height: 100%; background: var(--accent); transition: width 0.25s ease; }
-
-/* The index card: red header rule, blue ruled lines */
-.card {
-  display: flex;
-  flex-direction: column;
-  min-height: 320px;
-  background: var(--paper);
-  color: var(--paper-ink);
-  border-radius: 6px;
-  box-shadow: var(--shadow);
-  cursor: pointer;
-  overflow: hidden;
-}
-.card:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-
-.card-head {
-  min-height: 2.6rem;
-  padding: 10px 22px 8px;
-  border-bottom: 2px solid var(--rule-red);
-  color: var(--paper-muted);
-  font-size: 0.88rem;
-}
-
-.card-body {
-  flex: 1;
-  padding: 0 22px;
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent calc(var(--line) - 1px),
-    var(--rule-blue) calc(var(--line) - 1px),
-    var(--rule-blue) var(--line)
-  );
-}
-
-.card-text {
-  font-size: 1.3rem;
-  font-weight: 500;
-  line-height: var(--line);
-  text-align: left;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.study-buttons { display: flex; gap: 10px; margin-top: 22px; }
-.study-buttons .btn { flex: 1; padding: 13px; font-size: 1rem; }
-
-.hint { margin: 14px 0 0; color: var(--muted); font-size: 0.84rem; }
-
-/* ---------- Edit view ---------- */
-.edit-btn { flex: none; }
-
-.edit-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin: 0 0 14px;
-}
-
-.edit-count { margin: 0; font-size: 1rem; font-weight: 600; }
-
-/* The folder label stays visible here, even on phones */
-.edit-bar .move span { display: inline; }
-
-.edit-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
-
-.edit-card {
-  padding: 12px 14px 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.edit-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  color: var(--muted);
-  font-size: 0.88rem;
-  font-weight: 600;
-}
-
-.edit-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
-
-.edit-field label { display: block; margin: 0 0 4px; color: var(--muted); font-size: 0.85rem; }
-
-textarea {
-  width: 100%;
-  padding: 9px 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
-.edit-field textarea {
-  min-height: 3.6rem;
-  background: var(--bg);
-  overflow: hidden;
-  resize: none;
-}
-
-.edit-warn { margin: 8px 0 0; color: var(--danger); font-size: 0.88rem; }
-
-.add-card-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  margin-top: 12px;
-  padding: 14px;
-  background: transparent;
-  border: 1.5px dashed var(--border);
-  border-radius: 8px;
-  color: var(--muted);
-  font-weight: 500;
-}
-.add-card-btn:hover { border-color: var(--accent); color: var(--accent); }
-
-@media (max-width: 760px) {
-  .edit-sides { grid-template-columns: minmax(0, 1fr); }
-}
-
-/* ---------- Dialog ---------- */
-dialog {
-  width: min(92vw, 400px);
-  padding: 22px;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: var(--shadow), 0 24px 60px rgba(0, 0, 0, 0.25);
-}
-dialog::backdrop { background: rgba(10, 16, 24, 0.5); }
-dialog h3 { margin: 0 0 8px; font-size: 1.15rem; }
-dialog p { margin: 0 0 14px; color: var(--muted); }
-
-dialog input[type="text"] {
-  width: 100%;
-  margin: 6px 0 16px;
-  padding: 9px 10px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
-.dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
-
-/* ---------- Mobile: sidebar becomes a drawer ---------- */
-.scrim { display: none; }
-
-@media (max-width: 760px) {
-  .app { grid-template-columns: minmax(0, 1fr); }
-
-  .sidebar {
-    position: fixed;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 20;
-    width: min(84vw, 320px);
-    height: 100vh;
-    height: 100dvh;
-    transform: translateX(-100%);
-    visibility: hidden;
-    transition: transform 0.2s ease, visibility 0s linear 0.2s;
-  }
-  .sidebar.open {
-    transform: none;
-    visibility: visible;
-    transition: transform 0.2s ease;
-    box-shadow: var(--shadow);
+  if (Array.isArray(parsed.folders)) {
+    const ok = parsed.folders.every(function (f) {
+      return !!f && typeof f.id === "string" && typeof f.name === "string" &&
+        Array.isArray(f.decks) && f.decks.every(validDeck);
+    });
+    if (!ok) return null;
+    return {
+      version: 2,
+      currentDeckId: typeof parsed.currentDeckId === "string" ? parsed.currentDeckId : null,
+      folders: parsed.folders.map(function (f) {
+        return { id: f.id, name: f.name, collapsed: !!f.collapsed, decks: f.decks };
+      })
+    };
   }
 
-  .scrim.show {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 15;
-    background: rgba(10, 16, 24, 0.5);
+  if (Array.isArray(parsed.decks) && parsed.decks.every(validDeck)) {
+    return {
+      version: 2,
+      currentDeckId: typeof parsed.currentDeckId === "string" ? parsed.currentDeckId : null,
+      folders: [{ id: uid(), name: "My decks", collapsed: false, decks: parsed.decks }]
+    };
   }
 
-  .menu-btn { display: grid; }
-  .page { padding: 0 16px 40px; }
-  .topbar { padding-top: 14px; }
-  .deck-title { font-size: 1.4rem; }
-  .move span { display: none; }
-  select { max-width: 140px; }
-  .card { min-height: 260px; }
-  .card-text { font-size: 1.2rem; }
+  return null;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
-}
-
-/* ---------- Resizable sidebar ---------- */
-.resizer {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: -4px;
-  width: 9px;
-  z-index: 5;
-  cursor: col-resize;
-  touch-action: none;
-}
-
-.resizer::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 4px;
-  width: 2px;
-  background: transparent;
-  transition: background 0.15s ease;
-}
-
-.resizer:hover::after,
-.resizer:focus-visible::after,
-body.resizing .resizer::after { background: var(--accent); }
-
-.resizer:focus-visible { outline: none; }
-
-body.resizing { cursor: col-resize; user-select: none; }
-
-.sidebar-head { flex-wrap: wrap; }
-
-/* ---------- Review times ---------- */
-.interval-wrap { margin-top: 22px; }
-
-.interval-label { margin: 0 0 8px; color: var(--muted); font-size: 0.9rem; }
-
-.intervals {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.interval-btn {
-  padding: 12px 6px;
-  font-weight: 600;
-  border-top: 3px solid var(--tint);
-}
-.interval-btn:hover { border-top-color: var(--tint); }
-.interval-btn:nth-child(1) { --tint: var(--danger); }
-.interval-btn:nth-child(2) { --tint: var(--warn); }
-.interval-btn:nth-child(3) { --tint: var(--accent); }
-.interval-btn:nth-child(4) { --tint: var(--good); }
-
-@media (max-width: 760px) {
-  .resizer { display: none; }
-}
-
-@media (max-width: 520px) {
-  .intervals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-/* ---------- Settings ---------- */
-.content { position: relative; container-type: inline-size; }
-
-.settings-btn {
-  position: absolute;
-  top: 25px;
-  right: 16px;
-  z-index: 2;
-  width: 32px;
-  height: 32px;
-}
-.settings-btn svg { width: 18px; height: 18px; }
-
-/* Keep the gear clear of the folder menu when the page is narrow */
-@container (max-width: 790px) {
-  .topbar { padding-right: 28px; }
-}
-
-#settingsDialog { width: min(92vw, 440px); }
-
-dialog h4 { margin: 18px 0 4px; font-size: 1rem; }
-
-.time-rows { display: grid; gap: 10px; margin: 12px 0; }
-
-.time-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 84px 104px;
-  gap: 8px;
-  align-items: center;
-}
-.time-row:nth-child(1) { --tint: var(--danger); }
-.time-row:nth-child(2) { --tint: var(--warn); }
-.time-row:nth-child(3) { --tint: var(--accent); }
-.time-row:nth-child(4) { --tint: var(--good); }
-
-.time-row label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-weight: 500;
-}
-.time-row label::before {
-  content: "";
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--tint);
-}
-
-.time-row input,
-.time-row select {
-  width: 100%;
-  max-width: none;
-  padding: 8px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
-.form-error { margin: 0 0 10px; color: var(--danger); font-size: 0.9rem; }
-
-.settings-section + .dialog-buttons { margin-top: 22px; }
-
-@media (max-width: 760px) {
-  .settings-btn { top: 14px; right: 10px; }
-  .topbar { padding-right: 38px; }
-}
-
-/* Keep the sidebar's drag handle above the page content that sits next to it */
-@media (min-width: 761px) {
-  .sidebar { z-index: 3; }
-}
-
-/* ---------- Midnight reset switch ---------- */
-.switch-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 12px;
-}
-
-.switch-text { flex: 1; min-width: 0; }
-.switch-text label { display: block; margin: 0 0 2px; font-weight: 500; }
-.switch-help { margin: 0; color: var(--muted); font-size: 0.9rem; }
-
-.switch { position: relative; flex: none; width: 44px; height: 26px; margin-top: 2px; }
-
-.switch input {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.switch-ui {
-  position: absolute;
-  inset: 0;
-  border-radius: 99px;
-  background: #8b97a8;
-  transition: background 0.15s ease;
-}
-
-.switch-ui::after {
-  content: "";
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-  transition: transform 0.15s ease;
-}
-
-:root[data-theme="dark"] .switch-ui { background: #566275; }
-
-.switch input:checked + .switch-ui { background: var(--accent); }
-.switch input:checked + .switch-ui::after { background: var(--accent-ink); transform: translateX(18px); }
-.switch input:focus-visible + .switch-ui { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* ---------- White theme details ---------- */
-.sidebar { border-right: 1px solid var(--side-line); }
-.card { border: 1px solid var(--paper-border); }
-
-/* ---------- Hide the sidebar completely (wide screens) ---------- */
-.head-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.collapse-btn { margin-left: -6px; flex: none; color: var(--side-muted); }
-.collapse-btn:hover { background: var(--side-line); color: var(--side-strong); }
-.expand-btn { display: none; }
-
-@media (min-width: 761px) {
-  .app.animating { transition: grid-template-columns 0.2s ease; }
-  :root[data-side="hidden"] .app { grid-template-columns: 0 minmax(0, 1fr); }
-  :root[data-side="hidden"] .sidebar {
-    visibility: hidden;
-    overflow: hidden;
-    border-right: 0;
-    transition: visibility 0s linear 0.2s;
+function loadData() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const current = normalizeData(JSON.parse(raw));
+      if (current) return current;
+    }
+    // First visit since folders were added: move saved decks into a folder.
+    const old = localStorage.getItem(OLD_STORAGE_KEY);
+    if (old) {
+      const migrated = normalizeData(JSON.parse(old));
+      if (migrated) return migrated;
+    }
+  } catch (e) {
+    // fall through to the default
   }
-  :root[data-side="hidden"] .expand-btn {
-    display: grid;
-    place-items: center;
-    position: fixed;
-    top: 18px;
-    left: 0;
-    z-index: 4;
-    width: 24px;
-    height: 44px;
-    padding: 0;
-    background: var(--side-bg);
-    color: var(--side-muted);
-    border: 1px solid var(--side-line);
-    border-left: 0;
-    border-radius: 0 10px 10px 0;
-    cursor: pointer;
+  return defaultData();
+}
+
+let warnedAboutStorage = false;
+
+function saveData() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch (e) {
+    if (!warnedAboutStorage) {
+      warnedAboutStorage = true;
+      alert("Could not save. Your browser may be blocking storage.");
+    }
   }
-  :root[data-side="hidden"] .expand-btn:hover { color: var(--side-strong); background: var(--side-hover); }
-  :root[data-side="hidden"] .expand-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .expand-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 }
 
-/* On phones the sidebar is already a drawer opened from the top bar */
-@media (max-width: 760px) {
-  .collapse-btn { display: none; }
+// ---------- State ----------
+let data = loadData();
+let queue = [];          // card ids still to study this round
+let showingBack = false;
+let simplePos = 0;      // position in the deck while "Skip review times" is on
+let editing = false;   // true while the edit view is open
+let emptyAction = null;
+
+function findDeck(id) {
+  for (let i = 0; i < data.folders.length; i++) {
+    const folder = data.folders[i];
+    for (let j = 0; j < folder.decks.length; j++) {
+      if (folder.decks[j].id === id) return { folder: folder, deck: folder.decks[j] };
+    }
+  }
+  return null;
 }
 
-.expand-btn[hidden] { display: none !important; }
+function currentDeck() {
+  const found = findDeck(data.currentDeckId);
+  return found ? found.deck : null;
+}
 
-/* ---------- Undo button ---------- */
-.study-left { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.undo-btn { display: inline-flex; align-items: center; gap: 6px; }
-.undo-btn svg { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.undo-btn:disabled { opacity: 0.45; cursor: default; }
-.undo-btn:disabled:hover { border-color: var(--line); }
+// Make sure a real deck is selected whenever one exists.
+function ensureCurrent() {
+  if (findDeck(data.currentDeckId)) return;
+  data.currentDeckId = null;
+  for (let i = 0; i < data.folders.length; i++) {
+    if (data.folders[i].decks.length > 0) {
+      data.currentDeckId = data.folders[i].decks[0].id;
+      return;
+    }
+  }
+}
+
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+  }
+  return a;
+}
+
+ensureCurrent();
+
+// ---------- Elements ----------
+const $ = function (id) { return document.getElementById(id); };
+
+const sidebarEl = $("sidebar");
+const scrimEl = $("scrim");
+const folderTree = $("folderTree");
+const deckTitle = $("deckTitle");
+const moveSelect = $("moveSelect");
+const deckView = $("deckView");
+const emptyState = $("emptyState");
+const studyView = $("studyView");
+const cardEl = $("card");
+const cardLabel = $("cardLabel");
+const cardText = $("cardText");
+const progressEl = $("progress");
+const barFill = $("barFill");
+const flipBtn = $("flipBtn");
+const intervalWrap = $("intervalWrap");
+const intervalBtns = document.querySelectorAll(".interval-btn");
+const resizer = $("resizer");
+const settingsDialog = $("settingsDialog");
+const settingsForm = $("settingsForm");
+const settingsError = $("settingsError");
+const midnightToggle = $("midnightToggle");
+const simpleToggle = $("simpleToggle");
+const nextBtn = $("nextBtn");
+const restartBtn = $("restartBtn");
+const darkToggle = $("darkToggle");
+const intervalValues = document.querySelectorAll(".interval-input");
+const intervalUnits = document.querySelectorAll(".interval-unit");
+const editView = $("editView");
+const editBtn = $("editBtn");
+const editList = $("editList");
+const addCardBtn = $("addCardBtn");
+
+const dialogEl = $("dialog");
+const dialogForm = $("dialogForm");
+const dialogTitle = $("dialogTitle");
+const dialogMessage = $("dialogMessage");
+const dialogInput = $("dialogInput");
+const dialogOk = $("dialogOk");
+const dialogCancel = $("dialogCancel");
+
+// ---------- Icons (fixed markup, no user text) ----------
+const ICONS = {
+  chevron: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  folder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
+};
+
+function iconSpan(className, svg) {
+  const span = document.createElement("span");
+  span.className = className;
+  span.innerHTML = svg;
+  return span;
+}
+
+function iconButton(icon, label, handler) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "icon-btn";
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  btn.innerHTML = ICONS[icon];
+  btn.addEventListener("click", function (e) {
+    e.stopPropagation();
+    handler();
+  });
+  return btn;
+}
+
+// ---------- Dialog (naming and confirming) ----------
+let dialogResolve = null;
+
+// options: title, message, input (bool), value, placeholder, okLabel, danger, hideCancel
+// Resolves with the typed text (input dialogs), true (confirm dialogs), or null if cancelled.
+function openDialog(options) {
+  return new Promise(function (resolve) {
+    dialogResolve = resolve;
+    dialogTitle.textContent = options.title;
+    dialogMessage.textContent = options.message || "";
+    dialogMessage.classList.toggle("hidden", !options.message);
+    dialogInput.classList.toggle("hidden", !options.input);
+    dialogInput.value = options.value || "";
+    dialogInput.placeholder = options.placeholder || "";
+    dialogOk.textContent = options.okLabel || "OK";
+    dialogOk.classList.toggle("danger-solid", !!options.danger);
+    dialogOk.classList.toggle("primary", !options.danger);
+    dialogCancel.classList.toggle("hidden", !!options.hideCancel);
+    dialogEl.showModal();
+    if (options.input) {
+      dialogInput.focus();
+      dialogInput.select();
+    }
+  });
+}
+
+function closeDialog(result) {
+  if (dialogEl.open) dialogEl.close();
+  const resolve = dialogResolve;
+  dialogResolve = null;
+  if (resolve) resolve(result);
+}
+
+dialogForm.addEventListener("submit", function (e) {
+  e.preventDefault();
+  if (dialogInput.classList.contains("hidden")) {
+    closeDialog(true);
+    return;
+  }
+  const value = dialogInput.value.trim();
+  if (!value) {
+    dialogInput.focus();
+    return;
+  }
+  closeDialog(value);
+});
+
+dialogCancel.addEventListener("click", function () { closeDialog(null); });
+
+dialogEl.addEventListener("cancel", function (e) {
+  e.preventDefault();
+  closeDialog(null);
+});
+
+// ---------- Sidebar drawer (small screens) ----------
+function openSidebar() {
+  sidebarEl.classList.add("open");
+  scrimEl.classList.add("show");
+}
+
+function closeSidebar() {
+  sidebarEl.classList.remove("open");
+  scrimEl.classList.remove("show");
+}
+
+$("menuBtn").addEventListener("click", openSidebar);
+scrimEl.addEventListener("click", closeSidebar);
+
+// ---------- Sidebar: folders and decks ----------
+function renderSidebar() {
+  const focused = document.activeElement;
+  const focusKey = focused && focused.dataset ? focused.dataset.key : null;
+
+  folderTree.innerHTML = "";
+
+  if (data.folders.length === 0) {
+    const p = document.createElement("p");
+    p.className = "tree-empty";
+    p.textContent = "No folders yet. Select New folder to create one.";
+    folderTree.appendChild(p);
+    return;
+  }
+
+  data.folders.forEach(function (folder) {
+    const group = document.createElement("div");
+    group.className = "folder";
+
+    // Folder row
+    const row = document.createElement("div");
+    row.className = "row folder-row" + (folder.collapsed ? "" : " open");
+
+    const main = document.createElement("button");
+    main.type = "button";
+    main.className = "row-main";
+    main.dataset.key = "f:" + folder.id;
+    main.setAttribute("aria-expanded", folder.collapsed ? "false" : "true");
+    main.appendChild(iconSpan("chev", ICONS.chevron));
+    main.appendChild(iconSpan("folder-ico", ICONS.folder));
+
+    const name = document.createElement("span");
+    name.className = "row-name";
+    name.textContent = folder.name;
+    main.appendChild(name);
+
+    const count = document.createElement("span");
+    count.className = "row-count";
+    count.textContent = String(folder.decks.length);
+    main.appendChild(count);
+
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    actions.appendChild(iconButton("edit", "Rename folder", function () { renameFolder(folder); }));
+    actions.appendChild(iconButton("trash", "Delete folder", function () { deleteFolder(folder); }));
+
+    row.appendChild(main);
+    row.appendChild(actions);
+    group.appendChild(row);
+
+    // Decks in this folder
+    const list = document.createElement("div");
+    list.className = "deck-list" + (folder.collapsed ? " hidden" : "");
+
+    folder.decks.forEach(function (deck) {
+      const isActive = deck.id === data.currentDeckId;
+
+      const drow = document.createElement("div");
+      drow.className = "row deck-row" + (isActive ? " active" : "");
+
+      const dmain = document.createElement("button");
+      dmain.type = "button";
+      dmain.className = "row-main";
+      dmain.dataset.key = "d:" + deck.id;
+      if (isActive) dmain.setAttribute("aria-current", "true");
+
+      const dname = document.createElement("span");
+      dname.className = "row-name";
+      dname.textContent = deck.name;
+      dmain.appendChild(dname);
+
+      const dcount = document.createElement("span");
+      dcount.className = "row-count";
+      dcount.textContent = String(liveCards(deck).length);
+      dmain.appendChild(dcount);
+
+      dmain.addEventListener("click", function () { selectDeck(deck.id); });
+
+      const dactions = document.createElement("div");
+      dactions.className = "row-actions";
+      dactions.appendChild(iconButton("edit", "Rename deck", function () { renameDeck(deck); }));
+      dactions.appendChild(iconButton("trash", "Delete deck", function () { deleteDeck(folder, deck); }));
+
+      drow.appendChild(dmain);
+      drow.appendChild(dactions);
+      list.appendChild(drow);
+    });
+
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "add-deck";
+    add.innerHTML = ICONS.plus;
+    add.appendChild(document.createTextNode("Add deck"));
+    add.addEventListener("click", function () { addDeck(folder); });
+    list.appendChild(add);
+
+    group.appendChild(list);
+
+    // Expand or collapse without redrawing, so keyboard focus stays put
+    main.addEventListener("click", function () {
+      folder.collapsed = !folder.collapsed;
+      row.classList.toggle("open", !folder.collapsed);
+      main.setAttribute("aria-expanded", folder.collapsed ? "false" : "true");
+      list.classList.toggle("hidden", folder.collapsed);
+      saveData();
+    });
+
+    folderTree.appendChild(group);
+  });
+
+  if (focusKey) {
+    const keyed = folderTree.querySelectorAll("[data-key]");
+    for (let i = 0; i < keyed.length; i++) {
+      if (keyed[i].dataset.key === focusKey) {
+        keyed[i].focus();
+        break;
+      }
+    }
+  }
+}
+
+function selectDeck(id) {
+  data.currentDeckId = id;
+  saveData();
+  closeEditor();
+  startSession();
+  renderAll();
+  closeSidebar();
+}
+
+async function newFolder() {
+  const name = await openDialog({
+    title: "New folder",
+    input: true,
+    placeholder: "Folder name",
+    okLabel: "Create folder"
+  });
+  if (!name) return;
+  data.folders.push({ id: uid(), name: name, collapsed: false, decks: [] });
+  saveData();
+  renderAll();
+}
+
+async function renameFolder(folder) {
+  const name = await openDialog({
+    title: "Rename folder",
+    input: true,
+    value: folder.name,
+    okLabel: "Save"
+  });
+  if (!name) return;
+  folder.name = name;
+  saveData();
+  renderAll();
+}
+
+async function deleteFolder(folder) {
+  const n = folder.decks.length;
+  const message = n === 0
+    ? 'Delete the folder "' + folder.name + '"?'
+    : 'Delete the folder "' + folder.name + '" and its ' + n + (n === 1 ? " deck" : " decks") + "? This can't be undone.";
+  const ok = await openDialog({ title: "Delete folder?", message: message, okLabel: "Delete folder", danger: true });
+  if (!ok) return;
+  data.folders = data.folders.filter(function (f) { return f.id !== folder.id; });
+  ensureCurrent();
+  saveData();
+  closeEditor();
+  startSession();
+  renderAll();
+}
+
+async function addDeck(folder) {
+  const name = await openDialog({
+    title: 'New deck in "' + folder.name + '"',
+    input: true,
+    placeholder: "Deck name",
+    okLabel: "Create deck"
+  });
+  if (!name) return;
+  const deck = { id: uid(), name: name, cards: [] };
+  folder.decks.push(deck);
+  folder.collapsed = false;
+  data.currentDeckId = deck.id;
+  saveData();
+  closeEditor();
+  startSession();
+  renderAll();
+  closeSidebar();
+}
+
+async function renameDeck(deck) {
+  const name = await openDialog({
+    title: "Rename deck",
+    input: true,
+    value: deck.name,
+    okLabel: "Save"
+  });
+  if (!name) return;
+  deck.name = name;
+  saveData();
+  renderAll();
+}
+
+async function deleteDeck(folder, deck) {
+  const n = deck.cards.length;
+  const message = n === 0
+    ? 'Delete the deck "' + deck.name + '"?'
+    : 'Delete the deck "' + deck.name + '" and its ' + n + (n === 1 ? " card" : " cards") + "? This can't be undone.";
+  const ok = await openDialog({ title: "Delete deck?", message: message, okLabel: "Delete deck", danger: true });
+  if (!ok) return;
+  folder.decks = folder.decks.filter(function (d) { return d.id !== deck.id; });
+  ensureCurrent();
+  saveData();
+  closeEditor();
+  startSession();
+  renderAll();
+}
+
+$("newFolderBtn").addEventListener("click", newFolder);
+
+// ---------- Main area ----------
+function renderMain() {
+  const found = findDeck(data.currentDeckId);
+  const hasDeck = !!found;
+
+  deckView.classList.toggle("hidden", !hasDeck);
+  emptyState.classList.toggle("hidden", hasDeck);
+  editBtn.classList.toggle("hidden", !hasDeck);
+
+  if (!hasDeck) {
+    editing = false;
+    deckTitle.textContent = "Flashcards";
+    document.title = "Flashcards";
+    if (data.folders.length === 0) {
+      $("emptyTitle").textContent = "No folders yet";
+      $("emptyText").textContent = "Create a folder to group your decks by class or topic.";
+      $("emptyBtn").textContent = "New folder";
+      emptyAction = newFolder;
+    } else {
+      const first = data.folders[0];
+      $("emptyTitle").textContent = "No decks yet";
+      $("emptyText").textContent = "Add a deck, then add the cards you want to study.";
+      $("emptyBtn").textContent = 'Add deck to "' + first.name + '"';
+      emptyAction = function () { addDeck(first); };
+    }
+    return;
+  }
+
+  deckTitle.textContent = found.deck.name;
+  document.title = found.deck.name + " - Flashcards";
+
+  moveSelect.innerHTML = "";
+  data.folders.forEach(function (f) {
+    const opt = document.createElement("option");
+    opt.value = f.id;
+    opt.textContent = f.name;
+    if (f.id === found.folder.id) opt.selected = true;
+    moveSelect.appendChild(opt);
+  });
+}
+
+$("emptyBtn").addEventListener("click", function () {
+  if (emptyAction) emptyAction();
+});
+
+moveSelect.addEventListener("change", function () {
+  const found = findDeck(data.currentDeckId);
+  if (!found) return;
+  const target = data.folders.find(function (f) { return f.id === moveSelect.value; });
+  if (!target || target === found.folder) return;
+  found.folder.decks = found.folder.decks.filter(function (d) { return d.id !== found.deck.id; });
+  target.decks.push(found.deck);
+  target.collapsed = false;
+  saveData();
+  renderAll();
+});
+
+function renderAll() {
+  renderSidebar();
+  renderMain();
+  renderMode();
+  renderEditor();
+  renderStudy();
+}
+
+// ---------- Study ----------
+// Every card remembers when it is next due (card.due, in milliseconds).
+// A card with no due time is new and counts as due right now.
+// The queue holds the ids of the cards that are due, in the order they will show.
+
+// A card needs text on both sides to be studied.
+function isComplete(card) {
+  return card.front.trim() !== "" && card.back.trim() !== "";
+}
+
+function liveCards(deck) {
+  return deck.cards.filter(isComplete);
+}
+
+// The time the person picked for this card, or 0 for a card with no review time.
+function pickedDueAt(card) {
+  return typeof card.due === "number" && isFinite(card.due) ? card.due : 0;
+}
+
+// The first local midnight after the given time.
+function nextMidnightAfter(time) {
+  const d = new Date(time);
+  d.setHours(24, 0, 0, 0);
+  return d.getTime();
+}
+
+// When the card really comes back. With the midnight setting on, that is the picked time
+// or the first midnight after the card was reviewed, whichever is sooner.
+function dueAt(card) {
+  const picked = pickedDueAt(card);
+  if (picked === 0 || !settings.midnightReset) return picked;
+  if (typeof card.rated !== "number" || !isFinite(card.rated)) return picked;
+  return Math.min(picked, nextMidnightAfter(card.rated));
+}
+
+function isDue(card) {
+  return dueAt(card) <= Date.now();
+}
+
+function plural(n, word) {
+  return n + " " + word + (n === 1 ? "" : "s");
+}
+
+// "45 seconds", "12 minutes", "3 hours 20 minutes", "1 day 2 hours"
+function formatWait(ms) {
+  const totalSec = Math.max(1, Math.ceil(ms / 1000));
+  if (totalSec < 60) return plural(totalSec, "second");
+
+  const totalMin = Math.ceil(totalSec / 60);
+  if (totalMin < 60) return plural(totalMin, "minute");
+
+  const totalHr = Math.floor(totalMin / 60);
+  const min = totalMin % 60;
+  if (totalHr < 24) return plural(totalHr, "hour") + (min ? " " + plural(min, "minute") : "");
+
+  const days = Math.floor(totalHr / 24);
+  const hr = totalHr % 24;
+  return plural(days, "day") + (hr ? " " + plural(hr, "hour") : "");
+}
+
+function nextDueMs(deck) {
+  const now = Date.now();
+  let next = Infinity;
+  liveCards(deck).forEach(function (c) {
+    const d = dueAt(c);
+    if (d > now && d < next) next = d;
+  });
+  return next === Infinity ? null : next - now;
+}
+
+function startSession() {
+  simplePos = 0;
+  const deck = currentDeck();
+  const ids = deck ? liveCards(deck).filter(isDue).map(function (c) { return c.id; }) : [];
+  queue = $("shuffleBox").checked ? shuffle(ids) : ids;
+  showingBack = false;
+  renderStudy();
+}
+
+// Adds cards that have just come due to the end of the queue.
+// Returns true if any were added.
+function refreshQueue() {
+  const deck = currentDeck();
+  if (!deck) return false;
+  const known = new Set(queue);
+  const fresh = liveCards(deck)
+    .filter(function (c) { return isDue(c) && !known.has(c.id); })
+    .sort(function (a, b) { return dueAt(a) - dueAt(b); });
+  fresh.forEach(function (c) { queue.push(c.id); });
+  return fresh.length > 0;
+}
+
+function currentCard() {
+  const deck = currentDeck();
+  if (deck && settings.simpleMode) return liveCards(deck)[simplePos] || null;
+  if (!deck || queue.length === 0) return null;
+  return liveCards(deck).find(function (c) { return c.id === queue[0]; }) || null;
+}
+
+function renderStudy() {
+  const deck = currentDeck();
+  updateUndoBtn();
+
+  intervalWrap.classList.add("hidden");
+  flipBtn.classList.remove("hidden");
+  nextBtn.classList.add("hidden");
+  restartBtn.classList.add("hidden");
+  $("resetBtn").classList.toggle("hidden", settings.simpleMode);
+  $("shuffleBox").disabled = settings.simpleMode;
+  $("shuffleBox").title = settings.simpleMode ? "Cards stay in deck order while review times are skipped" : "";
+  $("studyHint").textContent = settings.simpleMode
+    ? "Keyboard: Space flips the card. Then press the right arrow for the next card."
+    : "Keyboard: Space flips the card. Then press 1 to 4 to pick a time.";
+
+  if (!deck) return;
+
+  const total = liveCards(deck).length;
+  const scheduled = liveCards(deck).filter(function (c) { return !isDue(c); }).length;
+  const card = currentCard();
+
+  barFill.style.width = (total > 0 ? (scheduled / total) * 100 : 0) + "%";
+
+  if (total === 0) {
+    progressEl.textContent = "";
+    cardLabel.textContent = "";
+    cardText.textContent = "This deck has no cards yet. Select Edit to add some.";
+    flipBtn.classList.add("hidden");
+    return;
+  }
+
+  if (settings.simpleMode) {
+    barFill.style.width = Math.min(100, (simplePos / total) * 100) + "%";
+    if (!card) {
+      progressEl.textContent = "Done: " + plural(total, "card");
+      cardLabel.textContent = "";
+      cardText.textContent = "You've been through all " + plural(total, "card") + ".";
+      flipBtn.classList.add("hidden");
+      restartBtn.classList.remove("hidden");
+      return;
+    }
+    progressEl.textContent = "Card " + (simplePos + 1) + " of " + total;
+    cardLabel.textContent = showingBack ? "Back" : "Front";
+    cardText.textContent = showingBack ? card.back : card.front;
+    if (showingBack) {
+      flipBtn.classList.add("hidden");
+      nextBtn.textContent = simplePos === total - 1 ? "Finish" : "Next card";
+      nextBtn.classList.remove("hidden");
+    }
+    return;
+  }
+
+  if (!card) {
+    const wait = nextDueMs(deck);
+    progressEl.textContent = plural(scheduled, "card") + " scheduled for later";
+    cardLabel.textContent = "";
+    cardText.textContent = wait === null
+      ? "No cards are due right now."
+      : "You're caught up. The next card is due in " + formatWait(wait) + ".";
+    flipBtn.classList.add("hidden");
+    return;
+  }
+
+  progressEl.textContent = queue.length + " due now, " + scheduled + " scheduled for later";
+  cardLabel.textContent = showingBack ? "Back" : "Front";
+  cardText.textContent = showingBack ? card.back : card.front;
+
+  if (showingBack) {
+    flipBtn.classList.add("hidden");
+    intervalWrap.classList.remove("hidden");
+  }
+}
+
+function flip() {
+  if (!currentCard()) return;
+  const fromButton = document.activeElement === flipBtn;
+  showingBack = !showingBack;
+  renderStudy();
+  // The Flip button hides once the card is flipped, so keep keyboard focus on the card.
+  if (fromButton) cardEl.focus({ preventScroll: true });
+}
+
+// ---- Undo: remembers the last ratings so a wrong button can be taken back ----
+const undoBtn = $("undoBtn");
+let undoStack = [];   // newest last: { deckId, cardId, due, rated }
+const UNDO_LIMIT = 30;
+
+// Ratings that can still be undone in the deck on screen.
+function undoEntries() {
+  const deck = currentDeck();
+  if (!deck) return [];
+  return undoStack.filter(function (u) {
+    return u.deckId === deck.id && liveCards(deck).some(function (c) { return c.id === u.cardId; });
+  });
+}
+
+function updateUndoBtn() {
+  $("undoLabel").textContent = settings.simpleMode ? "Previous" : "Undo";
+  undoBtn.title = settings.simpleMode ? "Go back to the previous card" : "Go back to the card you just rated (Ctrl+Z)";
+  undoBtn.disabled = settings.simpleMode ? simplePos === 0 : undoEntries().length === 0;
+}
+
+// Skip-review-times mode: Next, and going back one card.
+function simpleNext() {
+  if (!settings.simpleMode || !showingBack || !currentCard()) return;
+  const fromButton = document.activeElement === nextBtn;
+  simplePos++;
+  showingBack = false;
+  renderStudy();
+  // The Next button hides again, so keep keyboard focus on the card (or the restart button).
+  if (fromButton) (currentCard() ? cardEl : restartBtn).focus({ preventScroll: true });
+}
+
+function simpleBack() {
+  if (simplePos === 0) return;
+  simplePos--;
+  showingBack = false;
+  renderStudy();
+  cardEl.focus({ preventScroll: true });
+}
+
+function undo() {
+  if (settings.simpleMode) { simpleBack(); return; }
+  const entries = undoEntries();
+  if (entries.length === 0) return;
+  const deck = currentDeck();
+  const entry = entries[entries.length - 1];
+  undoStack.splice(undoStack.indexOf(entry), 1);
+  const card = deck.cards.find(function (c) { return c.id === entry.cardId; });
+
+  // Put the card back exactly as it was before it was rated.
+  if (typeof entry.due === "number") card.due = entry.due; else delete card.due;
+  if (typeof entry.rated === "number") card.rated = entry.rated; else delete card.rated;
+
+  // Show it again right away, on its back, so the right time can be picked.
+  queue = queue.filter(function (id) { return id !== card.id; });
+  queue.unshift(card.id);
+  showingBack = true;
+  saveData();
+  renderStudy();
+  intervalBtns[0].focus({ preventScroll: true });
+}
+
+// Called when the person picks how long until they see this card again.
+function schedule(ms) {
+  const card = currentCard();
+  if (settings.simpleMode || !card || !showingBack) return;
+  const active = document.activeElement;
+  const fromButton = !!active && active.classList.contains("interval-btn");
+  const now = Date.now();
+  const deckNow = currentDeck();
+  undoStack.push({ deckId: deckNow.id, cardId: card.id, due: card.due, rated: card.rated });
+  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+  card.due = now + ms;
+  card.rated = now;
+  queue.shift();
+  showingBack = false;
+  saveData();
+  renderStudy();
+  // The time buttons hide after a choice, so keep keyboard focus on the card.
+  if (fromButton) cardEl.focus({ preventScroll: true });
+}
+
+// Once a second: bring back cards whose time is up, and keep the countdown fresh.
+function tick() {
+  if (!currentDeck() || settings.simpleMode) return;
+  const added = refreshQueue();
+  if (added || !currentCard()) renderStudy();
+}
+
+async function resetSchedule() {
+  const deck = currentDeck();
+  if (!deck) return;
+  const waiting = liveCards(deck).filter(function (c) { return !isDue(c); }).length;
+  if (waiting === 0) {
+    startSession();
+    return;
+  }
+  const ok = await openDialog({
+    title: "Reset review times?",
+    message: 'Every card in "' + deck.name + '" will be due right now. The times you picked are cleared.',
+    okLabel: "Reset times",
+    danger: true
+  });
+  if (!ok) return;
+  undoStack = undoStack.filter(function (u) { return u.deckId !== deck.id; });
+  deck.cards.forEach(function (c) { delete c.due; delete c.rated; });
+  saveData();
+  startSession();
+}
+
+cardEl.addEventListener("click", flip);
+flipBtn.addEventListener("click", flip);
+intervalBtns.forEach(function (btn) {
+  btn.addEventListener("click", function () { schedule(Number(btn.dataset.ms)); });
+});
+$("resetBtn").addEventListener("click", resetSchedule);
+undoBtn.addEventListener("click", undo);
+nextBtn.addEventListener("click", simpleNext);
+restartBtn.addEventListener("click", function () {
+  startSession();
+  cardEl.focus({ preventScroll: true });
+});
+$("shuffleBox").addEventListener("change", startSession);
+
+setInterval(tick, 1000);
+document.addEventListener("visibilitychange", function () {
+  if (!document.hidden) tick();
+});
+
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape" && !dialogEl.open && sidebarEl.classList.contains("open")) {
+    closeSidebar();
+    return;
+  }
+  if (dialogEl.open || settingsDialog.open) return;
+
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") return;
+  if (e.target === resizer) return;
+  if (!currentDeck() || studyView.classList.contains("hidden")) return;
+
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    undo();
+  } else if (e.ctrlKey || e.metaKey || e.altKey) {
+    return;
+  } else if (e.key === " " && tag !== "button") {
+    e.preventDefault();
+    flip();
+  } else if (e.key === "Enter" && e.target === cardEl) {
+    e.preventDefault();
+    flip();
+  } else if (settings.simpleMode && showingBack && e.key === "ArrowRight" && tag !== "select") {
+    e.preventDefault();
+    simpleNext();
+  } else if (!settings.simpleMode && /^[1-4]$/.test(e.key) && showingBack) {
+    schedule(Number(intervalBtns[Number(e.key) - 1].dataset.ms));
+  }
+});
+
+// ---------- Edit view ----------
+// The Edit button swaps the study screen for a list of every card in the deck.
+// Each card's front and back can be changed in place, and changes save as you type.
+let editDeckId = null;   // the deck the edit view is showing
+let saveTimer = null;
+
+function editDeck() {
+  const found = editDeckId ? findDeck(editDeckId) : null;
+  return found ? found.deck : null;
+}
+
+function isBlank(card) {
+  return card.front.trim() === "" && card.back.trim() === "";
+}
+
+// Cards with no text on either side are leftovers from "Add flashcard"; drop them.
+function pruneBlankCards() {
+  let changed = false;
+  data.folders.forEach(function (folder) {
+    folder.decks.forEach(function (deck) {
+      const kept = deck.cards.filter(function (c) { return !isBlank(c); });
+      if (kept.length !== deck.cards.length) {
+        deck.cards = kept;
+        changed = true;
+      }
+    });
+  });
+  if (changed) saveData();
+}
+
+function queueSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushSave, 300);
+}
+
+function flushSave() {
+  if (saveTimer === null) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  saveData();
+  renderSidebar();
+}
+
+function saveNow() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  saveData();
+  renderSidebar();
+}
+
+function autosize(textarea) {
+  textarea.style.height = "auto";
+  textarea.style.height = (textarea.scrollHeight + 2) + "px";
+}
+
+function updateRowWarning(li, card) {
+  const hasFront = card.front.trim() !== "";
+  const hasBack = card.back.trim() !== "";
+  li.querySelector(".edit-warn").classList.toggle("hidden", hasFront === hasBack);
+}
+
+function buildCardRow(card, number) {
+  const li = document.createElement("li");
+  li.className = "edit-card";
+  li.dataset.id = card.id;
+
+  const head = document.createElement("div");
+  head.className = "edit-card-head";
+  const title = document.createElement("span");
+  title.textContent = "Card " + number;
+  head.appendChild(title);
+  head.appendChild(iconButton("trash", "Delete card " + number, function () { removeCard(card.id); }));
+  li.appendChild(head);
+
+  const sides = document.createElement("div");
+  sides.className = "edit-sides";
+  [["front", "Front"], ["back", "Back"]].forEach(function (pair) {
+    const side = pair[0];
+    const field = document.createElement("div");
+    field.className = "edit-field";
+
+    const id = "edit-" + card.id + "-" + side;
+    const label = document.createElement("label");
+    label.htmlFor = id;
+    label.textContent = pair[1];
+
+    const textarea = document.createElement("textarea");
+    textarea.id = id;
+    textarea.rows = 2;
+    textarea.dataset.side = side;
+    textarea.value = card[side];
+    textarea.setAttribute("aria-label", pair[1] + " of card " + number);
+
+    field.appendChild(label);
+    field.appendChild(textarea);
+    sides.appendChild(field);
+  });
+  li.appendChild(sides);
+
+  const warn = document.createElement("p");
+  warn.className = "edit-warn hidden";
+  warn.textContent = "Add text to both sides for this card to appear when you study.";
+  li.appendChild(warn);
+
+  updateRowWarning(li, card);
+  return li;
+}
+
+function renderMode() {
+  studyView.classList.toggle("hidden", editing);
+  editView.classList.toggle("hidden", !editing);
+  editBtn.textContent = editing ? "Done" : "Edit";
+  editBtn.classList.toggle("primary", editing);
+}
+
+function renderEditor() {
+  const deck = editDeck();
+  if (!editing || !deck) return;
+
+  editList.innerHTML = "";
+  deck.cards.forEach(function (card, i) {
+    editList.appendChild(buildCardRow(card, i + 1));
+  });
+  $("cardCount").textContent = plural(deck.cards.length, "card");
+  editList.querySelectorAll("textarea").forEach(autosize);
+}
+
+function openEditor() {
+  const deck = currentDeck();
+  if (!deck) return;
+  editing = true;
+  editDeckId = deck.id;
+  renderMode();
+  renderEditor();
+}
+
+// Leaves the edit view and tidies up. Safe to call when it is not open.
+function closeEditor() {
+  if (!editing) return;
+  editing = false;
+
+  const deck = editDeck();
+  if (deck) {
+    deck.cards.forEach(function (c) {
+      c.front = c.front.trim();
+      c.back = c.back.trim();
+    });
+    deck.cards = deck.cards.filter(function (c) { return !isBlank(c); });
+  }
+  editDeckId = null;
+
+  saveNow();
+  renderMode();
+}
+
+function addCard() {
+  const deck = editDeck();
+  if (!deck) return;
+
+  const card = { id: uid(), front: "", back: "" };
+  deck.cards.push(card);
+  queueSave();
+
+  const row = buildCardRow(card, deck.cards.length);
+  editList.appendChild(row);
+  $("cardCount").textContent = plural(deck.cards.length, "card");
+  row.querySelectorAll("textarea").forEach(autosize);
+  row.querySelector("textarea").focus();
+  row.scrollIntoView({ block: "nearest" });
+}
+
+async function removeCard(id) {
+  const deck = editDeck();
+  if (!deck) return;
+  const card = deck.cards.find(function (c) { return c.id === id; });
+  if (!card) return;
+
+  if (!isBlank(card)) {
+    const ok = await openDialog({
+      title: "Delete card?",
+      message: "This card will be removed from the deck.",
+      okLabel: "Delete card",
+      danger: true
+    });
+    if (!ok) return;
+  }
+
+  deck.cards = deck.cards.filter(function (c) { return c.id !== id; });
+  saveNow();
+  renderEditor();
+  addCardBtn.focus();
+}
+
+// Typing in any field updates that card.
+editList.addEventListener("input", function (e) {
+  const textarea = e.target;
+  if (textarea.tagName !== "TEXTAREA") return;
+  const li = textarea.closest(".edit-card");
+  const deck = editDeck();
+  const card = deck && li ? deck.cards.find(function (c) { return c.id === li.dataset.id; }) : null;
+  if (!card) return;
+
+  card[textarea.dataset.side] = textarea.value;
+  autosize(textarea);
+  updateRowWarning(li, card);
+  queueSave();
+});
+
+// Leaving a field removes stray spaces and blank lines around the text.
+editList.addEventListener("focusout", function (e) {
+  const textarea = e.target;
+  if (textarea.tagName !== "TEXTAREA") return;
+  const li = textarea.closest(".edit-card");
+  const deck = editDeck();
+  const card = deck && li ? deck.cards.find(function (c) { return c.id === li.dataset.id; }) : null;
+  if (!card) return;
+
+  const trimmed = textarea.value.trim();
+  if (trimmed !== textarea.value) {
+    textarea.value = trimmed;
+    card[textarea.dataset.side] = trimmed;
+    autosize(textarea);
+    updateRowWarning(li, card);
+    queueSave();
+  }
+});
+
+addCardBtn.addEventListener("click", addCard);
+
+editBtn.addEventListener("click", function () {
+  if (editing) {
+    closeEditor();
+    startSession();
+  } else {
+    openEditor();
+  }
+});
+
+// Make sure the last keystrokes are saved when the page is closed or hidden.
+window.addEventListener("pagehide", flushSave);
+document.addEventListener("visibilitychange", function () {
+  if (document.hidden) flushSave();
+});
+
+window.addEventListener("resize", function () {
+  if (editing) editList.querySelectorAll("textarea").forEach(autosize);
+});
+
+// ---------- Backup ----------
+$("exportBtn").addEventListener("click", function () {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "flashcards-backup.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+});
+
+$("importBtn").addEventListener("click", function () { $("importFile").click(); });
+
+$("importFile").addEventListener("change", function (e) {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = async function () {
+    let imported = null;
+    try {
+      imported = normalizeData(JSON.parse(reader.result));
+    } catch (err) {
+      imported = null;
+    }
+
+    if (!imported) {
+      await openDialog({
+        title: "Can't import this file",
+        message: "It doesn't look like a flashcards backup. Choose a file you exported from this site.",
+        okLabel: "OK",
+        hideCancel: true
+      });
+      return;
+    }
+
+    const ok = await openDialog({
+      title: "Replace everything?",
+      message: "Importing replaces all current folders, decks and cards with the ones in this backup.",
+      okLabel: "Replace",
+      danger: true
+    });
+    if (!ok) return;
+
+    data = imported;
+    undoStack = [];
+    backfillRated();
+    ensureCurrent();
+    saveData();
+    closeEditor();
+    startSession();
+    renderAll();
+  };
+  reader.readAsText(file);
+  e.target.value = "";
+});
+
+// ---------- Settings ----------
+const SETTINGS_KEY = "flashcards-settings-v1";
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const DEFAULT_INTERVALS = [MINUTE, 30 * MINUTE, HOUR, DAY];
+const MIN_INTERVAL = MINUTE;
+const MAX_INTERVAL = 365 * DAY;
+
+function validInterval(ms) {
+  return typeof ms === "number" && isFinite(ms) && ms >= MIN_INTERVAL && ms <= MAX_INTERVAL;
+}
+
+function loadSettings() {
+  const result = { intervals: DEFAULT_INTERVALS.slice(), midnightReset: false, darkMode: false, simpleMode: false };
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY));
+    if (parsed && Array.isArray(parsed.intervals) && parsed.intervals.length === 4 &&
+        parsed.intervals.every(validInterval)) {
+      result.intervals = parsed.intervals.map(function (ms) {
+        return Math.round(ms / MINUTE) * MINUTE;
+      });
+    }
+    if (parsed && parsed.midnightReset === true) result.midnightReset = true;
+    if (parsed && parsed.darkMode === true) result.darkMode = true;
+    if (parsed && parsed.simpleMode === true) result.simpleMode = true;
+  } catch (e) {
+    // fall back to the defaults
+  }
+  return result;
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch (e) {
+    // the settings just won't be remembered
+  }
+}
+
+let settings = loadSettings();
+
+// "1 minute", "90 minutes", "12 hours", "1 day"
+function intervalLabel(ms) {
+  if (ms % DAY === 0) return plural(ms / DAY, "day");
+  if (ms % HOUR === 0) return plural(ms / HOUR, "hour");
+  return plural(Math.round(ms / MINUTE), "minute");
+}
+
+// Puts the chosen times on the four buttons that appear after flipping a card.
+function applyIntervals() {
+  intervalBtns.forEach(function (btn, i) {
+    btn.dataset.ms = String(settings.intervals[i]);
+    btn.textContent = intervalLabel(settings.intervals[i]);
+  });
+}
+
+function fillSettingsForm(intervals) {
+  intervals.forEach(function (ms, i) {
+    let unit = MINUTE;
+    if (ms % DAY === 0) unit = DAY;
+    else if (ms % HOUR === 0) unit = HOUR;
+    intervalValues[i].value = String(ms / unit);
+    intervalUnits[i].value = String(unit);
+  });
+  settingsError.classList.add("hidden");
+}
+
+function showSettingsError(message, input) {
+  settingsError.textContent = message;
+  settingsError.classList.remove("hidden");
+  if (input) input.focus();
+}
+
+$("settingsBtn").addEventListener("click", function () {
+  fillSettingsForm(settings.intervals);
+  midnightToggle.checked = settings.midnightReset;
+  darkToggle.checked = settings.darkMode;
+  simpleToggle.checked = settings.simpleMode;
+  settingsDialog.showModal();
+});
+
+$("settingsCancel").addEventListener("click", function () { settingsDialog.close(); });
+
+$("restoreDefaultsBtn").addEventListener("click", function () {
+  fillSettingsForm(DEFAULT_INTERVALS);
+});
+
+settingsForm.addEventListener("submit", function (e) {
+  e.preventDefault();
+  const next = [];
+
+  for (let i = 0; i < 4; i++) {
+    const raw = intervalValues[i].value.trim();
+    const value = Number(raw);
+    const total = value * Number(intervalUnits[i].value);
+    const name = "Button " + (i + 1);
+
+    if (raw === "" || !isFinite(value) || total < MIN_INTERVAL) {
+      showSettingsError(name + ": enter a time of at least 1 minute.", intervalValues[i]);
+      return;
+    }
+    if (total > MAX_INTERVAL) {
+      showSettingsError(name + ": enter a time of 365 days or less.", intervalValues[i]);
+      return;
+    }
+    next.push(Math.round(total / MINUTE) * MINUTE);
+  }
+
+  const midnightChanged = midnightToggle.checked !== settings.midnightReset;
+  const simpleChanged = simpleToggle.checked !== settings.simpleMode;
+  settings.intervals = next;
+  settings.midnightReset = midnightToggle.checked;
+  settings.darkMode = darkToggle.checked;
+  settings.simpleMode = simpleToggle.checked;
+  saveSettings();
+  applyIntervals();
+  settingsDialog.close();
+  // Turning the midnight setting on or off changes which cards are due, so rebuild the queue.
+  if (midnightChanged || simpleChanged) startSession();
+});
+
+// Cards scheduled before the midnight setting existed have no "reviewed at" time.
+// Count them as reviewed now, so the midnight rule has a starting point.
+function backfillRated() {
+  const now = Date.now();
+  let changed = false;
+  data.folders.forEach(function (folder) {
+    folder.decks.forEach(function (deck) {
+      deck.cards.forEach(function (card) {
+        if (typeof card.due === "number" && card.due > now && typeof card.rated !== "number") {
+          card.rated = now;
+          changed = true;
+        }
+      });
+    });
+  });
+  if (changed) saveData();
+}
+
+// Dark mode: colours switch with a data-theme attribute on <html>.
+// A small script in the page head applies the saved choice before the first paint.
+function applyTheme(dark) {
+  if (dark) document.documentElement.setAttribute("data-theme", "dark");
+  else document.documentElement.removeAttribute("data-theme");
+}
+
+// Preview the choice while the settings dialog is open.
+darkToggle.addEventListener("change", function () { applyTheme(darkToggle.checked); });
+
+// However the dialog closes (Save, Cancel or Escape), show the saved choice.
+settingsDialog.addEventListener("close", function () { applyTheme(settings.darkMode); });
+
+applyTheme(settings.darkMode);
+
+applyIntervals();
+backfillRated();
+
+// ---------- Resizable sidebar ----------
+const SIDEBAR_KEY = "flashcards-sidebar-width";
+const SIDEBAR_MIN = 220;
+const SIDEBAR_MAX = 520;
+const SIDEBAR_DEFAULT = 280;
+
+const appEl = document.querySelector(".app");
+let sidebarWidth = SIDEBAR_DEFAULT;   // the width the person chose
+
+try {
+  const stored = Number(localStorage.getItem(SIDEBAR_KEY));
+  if (stored >= SIDEBAR_MIN && stored <= SIDEBAR_MAX) sidebarWidth = stored;
+} catch (e) {
+  // keep the default width
+}
+
+// Shows the chosen width, shrunk if the window is too narrow for it.
+function applySidebarWidth() {
+  const shown = Math.min(sidebarWidth, Math.max(SIDEBAR_MIN, Math.floor(window.innerWidth * 0.6)));
+  appEl.style.setProperty("--side-w", shown + "px");
+  resizer.setAttribute("aria-valuenow", String(shown));
+}
+
+function setSidebarWidth(width, save) {
+  sidebarWidth = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.round(width)));
+  applySidebarWidth();
+  if (save) {
+    try {
+      localStorage.setItem(SIDEBAR_KEY, String(sidebarWidth));
+    } catch (e) {
+      // the width just won't be remembered
+    }
+  }
+}
+
+let dragging = false;
+let dragStartX = 0;
+let dragStartWidth = 0;
+
+resizer.addEventListener("pointerdown", function (e) {
+  if (e.button !== undefined && e.button !== 0) return;
+  dragging = true;
+  dragStartX = e.clientX;
+  dragStartWidth = sidebarEl.getBoundingClientRect().width;
+  resizer.setPointerCapture(e.pointerId);
+  document.body.classList.add("resizing");
+  e.preventDefault();
+});
+
+resizer.addEventListener("pointermove", function (e) {
+  if (!dragging) return;
+  setSidebarWidth(dragStartWidth + (e.clientX - dragStartX), false);
+});
+
+function endDrag(e) {
+  if (!dragging) return;
+  dragging = false;
+  document.body.classList.remove("resizing");
+  try { resizer.releasePointerCapture(e.pointerId); } catch (err) { /* already released */ }
+  setSidebarWidth(sidebarWidth, true);
+}
+
+resizer.addEventListener("pointerup", endDrag);
+resizer.addEventListener("pointercancel", endDrag);
+
+resizer.addEventListener("keydown", function (e) {
+  if (e.key === "ArrowLeft") {
+    e.preventDefault();
+    setSidebarWidth(sidebarWidth - 16, true);
+  } else if (e.key === "ArrowRight") {
+    e.preventDefault();
+    setSidebarWidth(sidebarWidth + 16, true);
+  }
+});
+
+resizer.addEventListener("dblclick", function () {
+  setSidebarWidth(SIDEBAR_DEFAULT, true);
+});
+
+window.addEventListener("resize", applySidebarWidth);
+applySidebarWidth();
+
+// ---------- Hide / show the whole sidebar (wide screens) ----------
+const SIDE_HIDDEN_KEY = "flashcards-sidebar-hidden";
+const collapseBtn = $("collapseBtn");
+const expandBtn = $("expandBtn");
+
+function setSidebarHidden(hidden, focusAfter) {
+  // Animate only the hide/show itself, never a drag-resize.
+  appEl.classList.add("animating");
+  setTimeout(function () { appEl.classList.remove("animating"); }, 300);
+  if (hidden) document.documentElement.setAttribute("data-side", "hidden");
+  else document.documentElement.removeAttribute("data-side");
+  expandBtn.hidden = !hidden;
+  expandBtn.setAttribute("aria-expanded", "false");
+  collapseBtn.setAttribute("aria-expanded", "true");
+  try {
+    localStorage.setItem(SIDE_HIDDEN_KEY, hidden ? "1" : "0");
+  } catch (e) {
+    // just won't be remembered
+  }
+  if (focusAfter) (hidden ? expandBtn : collapseBtn).focus();
+}
+
+// Show the arrow only while the sidebar is hidden (also on first load).
+expandBtn.hidden = document.documentElement.getAttribute("data-side") !== "hidden";
+
+collapseBtn.addEventListener("click", function () { setSidebarHidden(true, true); });
+expandBtn.addEventListener("click", function () { setSidebarHidden(false, true); });
+
+// ---------- Start ----------
+pruneBlankCards();
+startSession();
+renderAll();
