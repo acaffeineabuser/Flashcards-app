@@ -731,3 +731,45 @@ dialog h4 { margin: 18px 0 4px; font-size: 1rem; }
 /* ---------- White theme details ---------- */
 .sidebar { border-right: 1px solid var(--side-line); }
 .card { border: 1px solid var(--paper-border); }
+
+/* ---------- Hide the sidebar completely (wide screens) ---------- */
+.head-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.collapse-btn { margin-left: -6px; flex: none; color: var(--side-muted); }
+.collapse-btn:hover { background: var(--side-line); color: var(--side-strong); }
+.expand-btn { display: none; }
+
+@media (min-width: 761px) {
+  .app.animating { transition: grid-template-columns 0.2s ease; }
+  :root[data-side="hidden"] .app { grid-template-columns: 0 minmax(0, 1fr); }
+  :root[data-side="hidden"] .sidebar {
+    visibility: hidden;
+    overflow: hidden;
+    border-right: 0;
+    transition: visibility 0s linear 0.2s;
+  }
+  :root[data-side="hidden"] .expand-btn {
+    display: grid;
+    place-items: center;
+    position: fixed;
+    top: 18px;
+    left: 0;
+    z-index: 4;
+    width: 24px;
+    height: 44px;
+    padding: 0;
+    background: var(--side-bg);
+    color: var(--side-muted);
+    border: 1px solid var(--side-line);
+    border-left: 0;
+    border-radius: 0 10px 10px 0;
+    cursor: pointer;
+  }
+  :root[data-side="hidden"] .expand-btn:hover { color: var(--side-strong); background: var(--side-hover); }
+  :root[data-side="hidden"] .expand-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .expand-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+}
+
+/* On phones the sidebar is already a drawer opened from the top bar */
+@media (max-width: 760px) {
+  .collapse-btn { display: none; }
+}
