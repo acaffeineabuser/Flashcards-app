@@ -775,3 +775,10 @@ dialog h4 { margin: 18px 0 4px; font-size: 1rem; }
 }
 
 .expand-btn[hidden] { display: none !important; }
+
+/* ---------- Undo button ---------- */
+.study-left { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.undo-btn { display: inline-flex; align-items: center; gap: 6px; }
+.undo-btn svg { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.undo-btn:disabled { opacity: 0.45; cursor: default; }
+.undo-btn:disabled:hover { border-color: var(--line); }
