@@ -15,7 +15,7 @@
       if (localStorage.getItem("flashcards-sidebar-hidden") === "1") document.documentElement.setAttribute("data-side", "hidden");
     } catch (e) {}
   </script>
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <div class="app">
@@ -89,7 +89,7 @@
 
               <div id="card" class="card" tabindex="0" role="button" aria-label="Flashcard. Press to flip.">
                 <div class="card-head"><span id="cardLabel"></span></div>
-                <div class="card-body"><div id="cardText" class="card-text"></div></div>
+                <div class="card-body"><div id="cardText" class="card-text"></div><div id="cardImages" class="card-images"></div></div>
               </div>
 
               <div class="study-buttons">
@@ -242,6 +242,20 @@
         </div>
       </section>
 
+      <section class="settings-section" aria-labelledby="imagesTitle">
+        <h4 id="imagesTitle">Images</h4>
+        <div class="switch-row">
+          <div class="switch-text">
+            <label for="imagesAboveToggle">Show images above text</label>
+            <p id="imagesAboveHelp" class="switch-help">Images normally appear below the text on a card. Turn this on to show them above the text instead.</p>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="imagesAboveToggle" role="switch" aria-describedby="imagesAboveHelp">
+            <span class="switch-ui" aria-hidden="true"></span>
+          </span>
+        </div>
+      </section>
+
       <div class="dialog-buttons">
         <button type="button" id="settingsCancel" class="btn">Cancel</button>
         <button type="submit" class="btn primary">Save</button>
@@ -249,6 +263,6 @@
     </form>
   </dialog>
 
-  <script src="script.js?v=8"></script>
+  <script src="script.js?v=9"></script>
 </body>
 </html>
