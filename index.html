@@ -15,7 +15,7 @@
       if (localStorage.getItem("flashcards-sidebar-hidden") === "1") document.documentElement.setAttribute("data-side", "hidden");
     } catch (e) {}
   </script>
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
   <div class="app">
@@ -87,7 +87,8 @@
 
               <div class="study-buttons">
                 <button id="flipBtn" type="button" class="btn primary">Flip card</button>
-                <button id="nextBtn" type="button" class="btn primary hidden">Next card</button>
+                <button id="wrongBtn" type="button" class="btn danger-solid hidden">Incorrect</button>
+                <button id="rightBtn" type="button" class="btn good hidden">Correct</button>
                 <button id="restartBtn" type="button" class="btn primary hidden">Start over</button>
               </div>
 
@@ -150,7 +151,7 @@
         <div class="switch-row">
           <div class="switch-text">
             <label for="simpleToggle">Skip review times</label>
-            <p id="simpleHelp" class="switch-help">When this is on, flipping a card shows a Next card button instead of the review times. Cards always come in the same order as in the deck, and nothing is scheduled. Your review time settings are kept for when you turn this off.</p>
+            <p id="simpleHelp" class="switch-help">When this is on, flipping a card shows red Incorrect and green Correct buttons instead of the review times, and nothing is scheduled. Cards come in deck order. Cards marked Incorrect come back by themselves after the deck is finished, until they are all marked Correct. Your review time settings are kept for when you turn this off.</p>
           </div>
           <span class="switch">
             <input type="checkbox" id="simpleToggle" role="switch" aria-describedby="simpleHelp">
@@ -241,6 +242,6 @@
     </form>
   </dialog>
 
-  <script src="script.js?v=6"></script>
+  <script src="script.js?v=7"></script>
 </body>
 </html>
