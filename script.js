@@ -22,6 +22,21 @@ function defaultData() {
   };
 }
 
+// Image ids on a card are optional lists of strings. Drop anything else.
+function cleanImageLists(decks) {
+  decks.forEach(function (d) {
+    d.cards.forEach(function (c) {
+      ["frontImages", "backImages"].forEach(function (key) {
+        if (key in c) {
+          const ok = Array.isArray(c[key]) && c[key].every(function (id) { return typeof id === "string"; });
+          if (!ok || c[key].length === 0) delete c[key];
+        }
+      });
+    });
+  });
+  return decks;
+}
+
 function validDeck(d) {
   return !!d && typeof d.id === "string" && typeof d.name === "string" && Array.isArray(d.cards) &&
     d.cards.every(function (c) {
@@ -44,7 +59,7 @@ function normalizeData(parsed) {
       version: 2,
       currentDeckId: typeof parsed.currentDeckId === "string" ? parsed.currentDeckId : null,
       folders: parsed.folders.map(function (f) {
-        return { id: f.id, name: f.name, collapsed: !!f.collapsed, decks: f.decks };
+        return { id: f.id, name: f.name, collapsed: !!f.collapsed, decks: cleanImageLists(f.decks) };
       })
     };
   }
@@ -53,7 +68,7 @@ function normalizeData(parsed) {
     return {
       version: 2,
       currentDeckId: typeof parsed.currentDeckId === "string" ? parsed.currentDeckId : null,
-      folders: [{ id: uid(), name: "My decks", collapsed: false, decks: parsed.decks }]
+      folders: [{ id: uid(), name: "My decks", collapsed: false, decks: cleanImageLists(parsed.decks) }]
     };
   }
 
@@ -147,6 +162,7 @@ const $ = function (id) { return document.getElementById(id); };
 const sidebarEl = $("sidebar");
 const scrimEl = $("scrim");
 const folderTree = $("folderTree");
+const cardImages = $("cardImages");
 const searchInput = $("searchInput");
 const searchClear = $("searchClear");
 const searchStatus = $("searchStatus");
@@ -170,6 +186,7 @@ const settingsForm = $("settingsForm");
 const settingsError = $("settingsError");
 const midnightToggle = $("midnightToggle");
 const simpleToggle = $("simpleToggle");
+const imagesAboveToggle = $("imagesAboveToggle");
 const wrongBtn = $("wrongBtn");
 const rightBtn = $("rightBtn");
 const restartBtn = $("restartBtn");
@@ -217,6 +234,193 @@ function iconButton(icon, label, handler) {
     handler();
   });
   return btn;
+}
+
+// ---------- Images ----------
+// Pictures are stored in the browser's IndexedDB (localStorage is too small for them).
+// A card only keeps a list of image ids: card.frontImages and card.backImages.
+const IMG_STORE = "images";
+const MAX_IMAGES_PER_SIDE = 6;
+const MAX_IMAGE_SIDE = 1600;          // pictures are shrunk to fit this many pixels
+const MAX_IMAGE_FILE = 30 * 1024 * 1024;
+const IMG_GC_AGE = 24 * 60 * 60 * 1000;
+let imgDbPromise = null;
+
+function openImgDb() {
+  if (!imgDbPromise) {
+    imgDbPromise = new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error("no indexedDB")); return; }
+      let req;
+      try { req = indexedDB.open("flashcards-images", 1); } catch (e) { reject(e); return; }
+      req.onupgradeneeded = function () { req.result.createObjectStore(IMG_STORE, { keyPath: "id" }); };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+    imgDbPromise.catch(function () { imgDbPromise = null; });
+  }
+  return imgDbPromise;
+}
+
+function imgRequest(mode, run) {
+  return openImgDb().then(function (db) {
+    return new Promise(function (resolve, reject) {
+      const tx = db.transaction(IMG_STORE, mode);
+      const req = run(tx.objectStore(IMG_STORE));
+      tx.oncomplete = function () { resolve(req.result); };
+      tx.onerror = function () { reject(tx.error); };
+      tx.onabort = function () { reject(tx.error); };
+    });
+  });
+}
+
+function putImage(id, blob) {
+  return imgRequest("readwrite", function (store) { return store.put({ id: id, blob: blob, created: Date.now() }); });
+}
+function getImageRecord(id) {
+  return imgRequest("readonly", function (store) { return store.get(id); });
+}
+function deleteImage(id) {
+  const url = imageURLs.get(id);
+  if (url) { URL.revokeObjectURL(url); imageURLs.delete(id); }
+  return imgRequest("readwrite", function (store) { return store.delete(id); }).catch(function () {});
+}
+
+const imageURLs = new Map();      // image id -> object URL
+const imageLoading = new Map();   // image id -> promise, so one image is read once
+
+// Resolves to a URL for the picture, or null if it is not stored here.
+function getImageURL(id) {
+  if (imageURLs.has(id)) return Promise.resolve(imageURLs.get(id));
+  if (!imageLoading.has(id)) {
+    imageLoading.set(id, getImageRecord(id).then(function (rec) {
+      imageLoading.delete(id);
+      if (!rec || !rec.blob) return null;
+      const url = URL.createObjectURL(rec.blob);
+      imageURLs.set(id, url);
+      return url;
+    }).catch(function () {
+      imageLoading.delete(id);
+      return null;
+    }));
+  }
+  return imageLoading.get(id);
+}
+
+function sideImages(card, side) {
+  return card[side + "Images"] || [];
+}
+
+// Shows the pictures with the given ids inside a container.
+// build(url, index) makes the element for a loaded picture; missing ones get a note.
+function fillImages(container, ids, build, missingEl) {
+  container.textContent = "";
+  ids.forEach(function (id, i) {
+    const slot = document.createElement("span");
+    slot.style.display = "contents";
+    container.appendChild(slot);
+    const show = function (url) {
+      if (!slot.isConnected) return;
+      slot.textContent = "";
+      slot.appendChild(url ? build(url, i) : missingEl(i));
+    };
+    if (imageURLs.has(id)) show(imageURLs.get(id));
+    else getImageURL(id).then(show);
+  });
+}
+
+function decodeImage(file) {
+  if (window.createImageBitmap) {
+    return createImageBitmap(file).catch(function () { return decodeWithImgTag(file); });
+  }
+  return decodeWithImgTag(file);
+}
+
+function decodeWithImgTag(file) {
+  return new Promise(function (resolve, reject) {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("decode")); };
+    img.src = url;
+  });
+}
+
+// Shrinks a picture file to a JPEG that is small enough to keep many of.
+async function prepareImage(file) {
+  if (file.size > MAX_IMAGE_FILE) throw new Error('"' + file.name + '" is larger than 30 MB.');
+  let source;
+  try {
+    source = await decodeImage(file);
+  } catch (e) {
+    throw new Error('"' + file.name + '" could not be read as a picture.');
+  }
+  const w = source.width, h = source.height;
+  const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(w, h));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";           // transparent areas become white
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  if (source.close) source.close();
+  const blob = await new Promise(function (resolve) { canvas.toBlob(resolve, "image/jpeg", 0.86); });
+  if (!blob) throw new Error('"' + file.name + '" could not be converted.');
+  return blob;
+}
+
+let askedForPersistence = false;
+function askForPersistentStorage() {
+  if (askedForPersistence) return;
+  askedForPersistence = true;
+  try {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  } catch (e) { /* optional */ }
+}
+
+function sideImagesAll(card) {
+  return sideImages(card, "front").concat(sideImages(card, "back"));
+}
+
+function allImageIds() {
+  const ids = new Set();
+  data.folders.forEach(function (f) {
+    f.decks.forEach(function (d) {
+      d.cards.forEach(function (c) {
+        sideImages(c, "front").concat(sideImages(c, "back")).forEach(function (id) { ids.add(id); });
+      });
+    });
+  });
+  return ids;
+}
+
+// Pictures that no card uses any more (deleted cards, decks or folders) are removed
+// after a day. The wait keeps a second open tab from losing a picture it just added.
+function cleanUpImages() {
+  imgRequest("readonly", function (store) { return store.getAll(); }).then(function (records) {
+    const used = allImageIds();
+    records.forEach(function (rec) {
+      if (!used.has(rec.id) && Date.now() - (rec.created || 0) > IMG_GC_AGE) deleteImage(rec.id);
+    });
+  }).catch(function () { /* images are not available in this browser */ });
+}
+
+function blobToDataURL(blob) {
+  return new Promise(function (resolve, reject) {
+    const r = new FileReader();
+    r.onload = function () { resolve(r.result); };
+    r.onerror = function () { reject(r.error); };
+    r.readAsDataURL(blob);
+  });
+}
+
+function dataURLToBlob(url) {
+  const m = /^data:(image\/[a-z0-9.+-]+);base64,(.*)$/i.exec(url);
+  if (!m) return null;
+  const bin = atob(m[2]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: m[1] });
 }
 
 // ---------- Dialog (naming and confirming) ----------
@@ -666,8 +870,13 @@ function renderAll() {
 // The queue holds the ids of the cards that are due, in the order they will show.
 
 // A card needs text on both sides to be studied.
+// A side has something when it has text or at least one picture.
+function hasSide(card, side) {
+  return card[side].trim() !== "" || sideImages(card, side).length > 0;
+}
+
 function isComplete(card) {
-  return card.front.trim() !== "" && card.back.trim() !== "";
+  return hasSide(card, "front") && hasSide(card, "back");
 }
 
 function liveCards(deck) {
@@ -765,9 +974,31 @@ function currentCard() {
   return liveCards(deck).find(function (c) { return c.id === queue[0]; }) || null;
 }
 
+// Shows the pictures for the side of the card that is facing up.
+function showCardImages(card) {
+  const side = showingBack ? "back" : "front";
+  fillImages(cardImages, sideImages(card, side), function (url, i) {
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = "Picture " + (i + 1) + " on the " + side + " of the card";
+    img.draggable = false;
+    return img;
+  }, function () {
+    const note = document.createElement("span");
+    note.className = "img-missing";
+    note.textContent = "Picture not available on this device.";
+    return note;
+  });
+}
+
+function applyImageOrder() {
+  cardEl.classList.toggle("images-above", settings.imagesAbove);
+}
+
 function renderStudy() {
   const deck = currentDeck();
   updateUndoBtn();
+  cardImages.textContent = "";
 
   intervalWrap.classList.add("hidden");
   flipBtn.classList.remove("hidden");
@@ -819,6 +1050,7 @@ function renderStudy() {
     progressEl.textContent = (simpleRound > 1 ? "Retry round " + simpleRound + ": " : "") + "Card " + (simplePos + 1) + " of " + count;
     cardLabel.textContent = showingBack ? "Back" : "Front";
     cardText.textContent = showingBack ? card.back : card.front;
+    showCardImages(card);
     if (showingBack) {
       flipBtn.classList.add("hidden");
       wrongBtn.classList.remove("hidden");
@@ -841,6 +1073,7 @@ function renderStudy() {
   progressEl.textContent = queue.length + " due now, " + scheduled + " scheduled for later";
   cardLabel.textContent = showingBack ? "Back" : "Front";
   cardText.textContent = showingBack ? card.back : card.front;
+  showCardImages(card);
 
   if (showingBack) {
     flipBtn.classList.add("hidden");
@@ -1048,7 +1281,7 @@ function editDeck() {
 }
 
 function isBlank(card) {
-  return card.front.trim() === "" && card.back.trim() === "";
+  return !hasSide(card, "front") && !hasSide(card, "back");
 }
 
 // Cards with no text on either side are leftovers from "Add flashcard"; drop them.
@@ -1092,8 +1325,8 @@ function autosize(textarea) {
 }
 
 function updateRowWarning(li, card) {
-  const hasFront = card.front.trim() !== "";
-  const hasBack = card.back.trim() !== "";
+  const hasFront = hasSide(card, "front");
+  const hasBack = hasSide(card, "back");
   li.querySelector(".edit-warn").classList.toggle("hidden", hasFront === hasBack);
 }
 
@@ -1131,18 +1364,188 @@ function buildCardRow(card, number) {
 
     field.appendChild(label);
     field.appendChild(textarea);
+
+    const pics = document.createElement("div");
+    pics.className = "edit-images";
+    pics.dataset.side = side;
+    const thumbs = document.createElement("div");
+    thumbs.className = "thumbs";
+    thumbs.setAttribute("role", "list");
+    pics.appendChild(thumbs);
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "btn small add-image-btn";
+    add.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+    add.appendChild(document.createTextNode("Add image"));
+    add.setAttribute("aria-label", "Add image to " + pair[1].toLowerCase() + " of card " + number);
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = "image/*";
+    file.multiple = true;
+    file.className = "hidden";
+    file.tabIndex = -1;
+    file.setAttribute("aria-hidden", "true");
+    pics.appendChild(add);
+    pics.appendChild(file);
+    field.appendChild(pics);
     sides.appendChild(field);
   });
   li.appendChild(sides);
 
   const warn = document.createElement("p");
   warn.className = "edit-warn hidden";
-  warn.textContent = "Add text to both sides for this card to appear when you study.";
+  warn.textContent = "Add text or an image to both sides for this card to appear when you study.";
   li.appendChild(warn);
 
+  const imgError = document.createElement("p");
+  imgError.className = "edit-img-error hidden";
+  imgError.setAttribute("role", "alert");
+  li.appendChild(imgError);
+
   updateRowWarning(li, card);
+  renderThumbs(li, card, "front", number);
+  renderThumbs(li, card, "back", number);
   return li;
 }
+
+// The little pictures under a side's text box, each with a remove button.
+function renderThumbs(li, card, side, number) {
+  const box = li.querySelector('.edit-images[data-side="' + side + '"]');
+  const thumbs = box.querySelector(".thumbs");
+  const ids = sideImages(card, side);
+  if (!number) number = Array.prototype.indexOf.call(editList.children, li) + 1;
+  const sideName = side === "front" ? "front" : "back";
+  fillImages(thumbs, ids, function (url, i) {
+    const item = document.createElement("div");
+    item.className = "thumb";
+    item.setAttribute("role", "listitem");
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = "Picture " + (i + 1) + " on the " + sideName + " of card " + number;
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "thumb-remove";
+    rm.dataset.imageId = ids[i];
+    rm.title = "Remove picture";
+    rm.setAttribute("aria-label", "Remove picture " + (i + 1) + " from the " + sideName + " of card " + number);
+    rm.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    item.appendChild(img);
+    item.appendChild(rm);
+    return item;
+  }, function (i) {
+    const item = document.createElement("div");
+    item.className = "thumb";
+    item.setAttribute("role", "listitem");
+    const note = document.createElement("span");
+    note.className = "thumb-missing";
+    note.textContent = "Not available";
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "thumb-remove";
+    rm.dataset.imageId = ids[i];
+    rm.title = "Remove picture";
+    rm.setAttribute("aria-label", "Remove missing picture " + (i + 1) + " from the " + sideName + " of card " + number);
+    rm.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    item.appendChild(note);
+    item.appendChild(rm);
+    return item;
+  });
+}
+
+function rowCard(li) {
+  const deck = editDeck();
+  return deck && li ? deck.cards.find(function (c) { return c.id === li.dataset.id; }) || null : null;
+}
+
+function showImageError(li, message) {
+  const p = li.querySelector(".edit-img-error");
+  p.textContent = message;
+  p.classList.toggle("hidden", message === "");
+}
+
+// Picking files: shrink each one, store it, and add it to the card.
+async function addImagesToCard(li, side, files) {
+  const card = rowCard(li);
+  if (!card || files.length === 0) return;
+  const box = li.querySelector('.edit-images[data-side="' + side + '"]');
+  const button = box.querySelector(".add-image-btn");
+  const idleLabel = button.lastChild.textContent;
+  button.disabled = true;
+  button.lastChild.textContent = "Adding…";
+  showImageError(li, "");
+  const problems = [];
+
+  for (let i = 0; i < files.length; i++) {
+    const list = card[side + "Images"] || [];
+    if (list.length >= MAX_IMAGES_PER_SIDE) {
+      problems.push("Only " + MAX_IMAGES_PER_SIDE + " pictures fit on one side. Some were not added.");
+      break;
+    }
+    try {
+      const blob = await prepareImage(files[i]);
+      const id = uid() + Math.random().toString(36).slice(2, 6);
+      try {
+        await putImage(id, blob);
+      } catch (e) {
+        throw new Error("This browser would not store the picture. Private browsing can cause this.");
+      }
+      if (!editing || !rowCard(li) || rowCard(li) !== card) {
+        deleteImage(id);       // the card was deleted while the picture was being added
+        return;
+      }
+      card[side + "Images"] = (card[side + "Images"] || []).concat(id);
+      askForPersistentStorage();
+      saveNow();
+      updateRowWarning(li, card);
+      renderThumbs(li, card, side);
+    } catch (e) {
+      problems.push(e.message);
+    }
+  }
+
+  button.disabled = false;
+  button.lastChild.textContent = idleLabel;
+  if (problems.length) showImageError(li, problems.join(" "));
+}
+
+function removeImageFromCard(li, side, id) {
+  const card = rowCard(li);
+  if (!card) return;
+  const rest = sideImages(card, side).filter(function (x) { return x !== id; });
+  if (rest.length) card[side + "Images"] = rest; else delete card[side + "Images"];
+  deleteImage(id);
+  showImageError(li, "");
+  saveNow();
+  updateRowWarning(li, card);
+  renderThumbs(li, card, side);
+}
+
+editList.addEventListener("click", function (e) {
+  const li = e.target.closest(".edit-card");
+  if (!li) return;
+  const addBtn = e.target.closest(".add-image-btn");
+  if (addBtn) {
+    addBtn.closest(".edit-images").querySelector('input[type="file"]').click();
+    return;
+  }
+  const rm = e.target.closest(".thumb-remove");
+  if (rm) {
+    const side = rm.closest(".edit-images").dataset.side;
+    // keep keyboard focus nearby once the picture is gone
+    const focusTarget = rm.closest(".edit-images").querySelector(".add-image-btn");
+    removeImageFromCard(li, side, rm.dataset.imageId);
+    focusTarget.focus();
+  }
+});
+
+editList.addEventListener("change", function (e) {
+  if (e.target.type !== "file") return;
+  const li = e.target.closest(".edit-card");
+  const side = e.target.closest(".edit-images").dataset.side;
+  const files = Array.prototype.slice.call(e.target.files);
+  e.target.value = "";
+  addImagesToCard(li, side, files);
+});
 
 function renderMode() {
   studyView.classList.toggle("hidden", editing);
@@ -1285,8 +1688,20 @@ window.addEventListener("resize", function () {
 });
 
 // ---------- Backup ----------
-$("exportBtn").addEventListener("click", function () {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+$("exportBtn").addEventListener("click", async function () {
+  // The backup carries the pictures too, as text inside the file.
+  const out = JSON.parse(JSON.stringify(data));
+  const images = {};
+  const ids = Array.from(allImageIds());
+  for (let i = 0; i < ids.length; i++) {
+    try {
+      const rec = await getImageRecord(ids[i]);
+      if (rec && rec.blob) images[ids[i]] = await blobToDataURL(rec.blob);
+    } catch (e) { /* a missing picture is skipped */ }
+  }
+  if (ids.length) out.images = images;
+
+  const blob = new Blob([JSON.stringify(out)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -1306,8 +1721,11 @@ $("importFile").addEventListener("change", function (e) {
   const reader = new FileReader();
   reader.onload = async function () {
     let imported = null;
+    let backupImages = {};
     try {
-      imported = normalizeData(JSON.parse(reader.result));
+      const parsed = JSON.parse(reader.result);
+      imported = normalizeData(parsed);
+      if (imported && parsed && parsed.images && typeof parsed.images === "object") backupImages = parsed.images;
     } catch (err) {
       imported = null;
     }
@@ -1330,6 +1748,25 @@ $("importFile").addEventListener("change", function (e) {
     });
     if (!ok) return;
 
+    // Store the backup's pictures first, so the cards can show them straight away.
+    let imageTrouble = false;
+    const wanted = new Set();
+    imported.folders.forEach(function (f) {
+      f.decks.forEach(function (d) {
+        d.cards.forEach(function (c) {
+          sideImagesAll(c).forEach(function (id) { wanted.add(id); });
+        });
+      });
+    });
+    const ids = Array.from(wanted);
+    for (let i = 0; i < ids.length; i++) {
+      const blob = typeof backupImages[ids[i]] === "string" ? dataURLToBlob(backupImages[ids[i]]) : null;
+      if (!blob) { imageTrouble = true; continue; }
+      try { await putImage(ids[i], blob); } catch (err) { imageTrouble = true; }
+      const old = imageURLs.get(ids[i]);
+      if (old) { URL.revokeObjectURL(old); imageURLs.delete(ids[i]); }
+    }
+
     data = imported;
     undoStack = [];
     backfillRated();
@@ -1338,6 +1775,14 @@ $("importFile").addEventListener("change", function (e) {
     closeEditor();
     startSession();
     renderAll();
+    if (imageTrouble) {
+      await openDialog({
+        title: "Some pictures are missing",
+        message: "Your cards were imported, but one or more pictures were not in the backup or could not be saved in this browser.",
+        okLabel: "OK",
+        hideCancel: true
+      });
+    }
   };
   reader.readAsText(file);
   e.target.value = "";
@@ -1357,7 +1802,7 @@ function validInterval(ms) {
 }
 
 function loadSettings() {
-  const result = { intervals: DEFAULT_INTERVALS.slice(), midnightReset: false, darkMode: false, simpleMode: false };
+  const result = { intervals: DEFAULT_INTERVALS.slice(), midnightReset: false, darkMode: false, simpleMode: false, imagesAbove: false };
   try {
     const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY));
     if (parsed && Array.isArray(parsed.intervals) && parsed.intervals.length === 4 &&
@@ -1369,6 +1814,7 @@ function loadSettings() {
     if (parsed && parsed.midnightReset === true) result.midnightReset = true;
     if (parsed && parsed.darkMode === true) result.darkMode = true;
     if (parsed && parsed.simpleMode === true) result.simpleMode = true;
+    if (parsed && parsed.imagesAbove === true) result.imagesAbove = true;
   } catch (e) {
     // fall back to the defaults
   }
@@ -1422,6 +1868,7 @@ $("settingsBtn").addEventListener("click", function () {
   midnightToggle.checked = settings.midnightReset;
   darkToggle.checked = settings.darkMode;
   simpleToggle.checked = settings.simpleMode;
+  imagesAboveToggle.checked = settings.imagesAbove;
   settingsDialog.showModal();
 });
 
@@ -1458,7 +1905,9 @@ settingsForm.addEventListener("submit", function (e) {
   settings.midnightReset = midnightToggle.checked;
   settings.darkMode = darkToggle.checked;
   settings.simpleMode = simpleToggle.checked;
+  settings.imagesAbove = imagesAboveToggle.checked;
   saveSettings();
+  applyImageOrder();
   applyIntervals();
   settingsDialog.close();
   // Turning the midnight setting on or off changes which cards are due, so rebuild the queue.
@@ -1612,6 +2061,8 @@ collapseBtn.addEventListener("click", function () { setSidebarHidden(true, true)
 expandBtn.addEventListener("click", function () { setSidebarHidden(false, true); });
 
 // ---------- Start ----------
+applyImageOrder();
+setTimeout(cleanUpImages, 4000);
 pruneBlankCards();
 startSession();
 renderAll();
