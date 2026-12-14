@@ -1342,6 +1342,7 @@ function setSidebarHidden(hidden, focusAfter) {
   setTimeout(function () { appEl.classList.remove("animating"); }, 300);
   if (hidden) document.documentElement.setAttribute("data-side", "hidden");
   else document.documentElement.removeAttribute("data-side");
+  expandBtn.hidden = !hidden;
   expandBtn.setAttribute("aria-expanded", "false");
   collapseBtn.setAttribute("aria-expanded", "true");
   try {
@@ -1351,6 +1352,9 @@ function setSidebarHidden(hidden, focusAfter) {
   }
   if (focusAfter) (hidden ? expandBtn : collapseBtn).focus();
 }
+
+// Show the arrow only while the sidebar is hidden (also on first load).
+expandBtn.hidden = document.documentElement.getAttribute("data-side") !== "hidden";
 
 collapseBtn.addEventListener("click", function () { setSidebarHidden(true, true); });
 expandBtn.addEventListener("click", function () { setSidebarHidden(false, true); });
