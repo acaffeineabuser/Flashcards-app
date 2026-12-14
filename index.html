@@ -15,7 +15,7 @@
       if (localStorage.getItem("flashcards-sidebar-hidden") === "1") document.documentElement.setAttribute("data-side", "hidden");
     } catch (e) {}
   </script>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <div class="app">
@@ -72,7 +72,7 @@
               <div class="study-options">
                 <div class="study-left">
                   <label class="check"><input type="checkbox" id="shuffleBox" checked> Shuffle</label>
-                  <button id="undoBtn" type="button" class="btn small undo-btn" disabled title="Go back to the card you just rated (Ctrl+Z)"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
+                  <button id="undoBtn" type="button" class="btn small undo-btn" disabled title="Go back to the card you just rated (Ctrl+Z)"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span id="undoLabel">Undo</span></button>
                 </div>
                 <button id="resetBtn" type="button" class="btn small">Reset schedule</button>
               </div>
@@ -87,6 +87,8 @@
 
               <div class="study-buttons">
                 <button id="flipBtn" type="button" class="btn primary">Flip card</button>
+                <button id="nextBtn" type="button" class="btn primary hidden">Next card</button>
+                <button id="restartBtn" type="button" class="btn primary hidden">Start over</button>
               </div>
 
               <div id="intervalWrap" class="interval-wrap hidden">
@@ -99,7 +101,7 @@
                 </div>
               </div>
 
-              <p class="hint">Keyboard: Space flips the card. Then press 1 to 4 to pick a time.</p>
+              <p class="hint" id="studyHint">Keyboard: Space flips the card. Then press 1 to 4 to pick a time.</p>
             </section>
 
             <!-- EDIT -->
@@ -142,6 +144,20 @@
   <dialog id="settingsDialog" aria-labelledby="settingsTitle">
     <form id="settingsForm" novalidate>
       <h3 id="settingsTitle">Settings</h3>
+
+      <section class="settings-section" aria-labelledby="studyModeTitle">
+        <h4 id="studyModeTitle">Study mode</h4>
+        <div class="switch-row">
+          <div class="switch-text">
+            <label for="simpleToggle">Skip review times</label>
+            <p id="simpleHelp" class="switch-help">When this is on, flipping a card shows a Next card button instead of the review times. Cards always come in the same order as in the deck, and nothing is scheduled. Your review time settings are kept for when you turn this off.</p>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="simpleToggle" role="switch" aria-describedby="simpleHelp">
+            <span class="switch-ui" aria-hidden="true"></span>
+          </span>
+        </div>
+      </section>
 
       <section class="settings-section" aria-labelledby="reviewTimesTitle">
         <h4 id="reviewTimesTitle">Review times</h4>
@@ -225,6 +241,6 @@
     </form>
   </dialog>
 
-  <script src="script.js?v=5"></script>
+  <script src="script.js?v=6"></script>
 </body>
 </html>
