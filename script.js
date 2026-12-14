@@ -147,6 +147,10 @@ const $ = function (id) { return document.getElementById(id); };
 const sidebarEl = $("sidebar");
 const scrimEl = $("scrim");
 const folderTree = $("folderTree");
+const searchInput = $("searchInput");
+const searchClear = $("searchClear");
+const searchStatus = $("searchStatus");
+let searchQuery = "";   // what is typed in the sidebar search box (trimmed)
 const deckTitle = $("deckTitle");
 const moveSelect = $("moveSelect");
 const deckView = $("deckView");
@@ -284,6 +288,26 @@ $("menuBtn").addEventListener("click", openSidebar);
 scrimEl.addEventListener("click", closeSidebar);
 
 // ---------- Sidebar: folders and decks ----------
+// Writes text into an element, wrapping the part that matches the search in <mark>.
+function setNameText(el, text) {
+  el.textContent = "";
+  const q = searchQuery.toLowerCase();
+  const at = q ? text.toLowerCase().indexOf(q) : -1;
+  if (at < 0) {
+    el.textContent = text;
+    return;
+  }
+  el.appendChild(document.createTextNode(text.slice(0, at)));
+  const mark = document.createElement("mark");
+  mark.textContent = text.slice(at, at + q.length);
+  el.appendChild(mark);
+  el.appendChild(document.createTextNode(text.slice(at + q.length)));
+}
+
+function matchesSearch(text) {
+  return text.toLowerCase().indexOf(searchQuery.toLowerCase()) !== -1;
+}
+
 function renderSidebar() {
   const focused = document.activeElement;
   const focusKey = focused && focused.dataset ? focused.dataset.key : null;
@@ -298,25 +322,40 @@ function renderSidebar() {
     return;
   }
 
+  // While searching, show only folders that match, or that hold a deck that matches.
+  // A matching folder shows all of its decks; otherwise just the matching decks.
+  const searching = searchQuery !== "";
+  let shownFolders = 0;
+  let shownDecks = 0;
+
   data.folders.forEach(function (folder) {
+    const folderMatches = searching && matchesSearch(folder.name);
+    const decksToShow = !searching || folderMatches
+      ? folder.decks
+      : folder.decks.filter(function (d) { return matchesSearch(d.name); });
+    if (searching && !folderMatches && decksToShow.length === 0) return;
+    shownFolders++;
+    shownDecks += searching ? decksToShow.length : 0;
+
     const group = document.createElement("div");
     group.className = "folder";
 
     // Folder row
     const row = document.createElement("div");
-    row.className = "row folder-row" + (folder.collapsed ? "" : " open");
+    const folderCollapsed = searching ? false : folder.collapsed;
+    row.className = "row folder-row" + (folderCollapsed ? "" : " open");
 
     const main = document.createElement("button");
     main.type = "button";
     main.className = "row-main";
     main.dataset.key = "f:" + folder.id;
-    main.setAttribute("aria-expanded", folder.collapsed ? "false" : "true");
+    main.setAttribute("aria-expanded", folderCollapsed ? "false" : "true");
     main.appendChild(iconSpan("chev", ICONS.chevron));
     main.appendChild(iconSpan("folder-ico", ICONS.folder));
 
     const name = document.createElement("span");
     name.className = "row-name";
-    name.textContent = folder.name;
+    setNameText(name, folder.name);
     main.appendChild(name);
 
     const count = document.createElement("span");
@@ -335,9 +374,9 @@ function renderSidebar() {
 
     // Decks in this folder
     const list = document.createElement("div");
-    list.className = "deck-list" + (folder.collapsed ? " hidden" : "");
+    list.className = "deck-list" + (folderCollapsed ? " hidden" : "");
 
-    folder.decks.forEach(function (deck) {
+    decksToShow.forEach(function (deck) {
       const isActive = deck.id === data.currentDeckId;
 
       const drow = document.createElement("div");
@@ -351,7 +390,7 @@ function renderSidebar() {
 
       const dname = document.createElement("span");
       dname.className = "row-name";
-      dname.textContent = deck.name;
+      setNameText(dname, deck.name);
       dmain.appendChild(dname);
 
       const dcount = document.createElement("span");
@@ -377,12 +416,27 @@ function renderSidebar() {
     add.innerHTML = ICONS.plus;
     add.appendChild(document.createTextNode("Add deck"));
     add.addEventListener("click", function () { addDeck(folder); });
-    list.appendChild(add);
+    if (!searching) list.appendChild(add);
 
     group.appendChild(list);
 
     // Expand or collapse without redrawing, so keyboard focus stays put
     main.addEventListener("click", function () {
+      if (searching) {
+        // Open this folder: clear the search and show the folder expanded in the full list.
+        folder.collapsed = false;
+        saveData();
+        setSearch("");
+        const keyed = folderTree.querySelectorAll("[data-key]");
+        for (let i = 0; i < keyed.length; i++) {
+          if (keyed[i].dataset.key === "f:" + folder.id) {
+            keyed[i].focus();
+            keyed[i].scrollIntoView({ block: "nearest" });
+            break;
+          }
+        }
+        return;
+      }
       folder.collapsed = !folder.collapsed;
       row.classList.toggle("open", !folder.collapsed);
       main.setAttribute("aria-expanded", folder.collapsed ? "false" : "true");
@@ -392,6 +446,19 @@ function renderSidebar() {
 
     folderTree.appendChild(group);
   });
+
+  if (searching && shownFolders === 0) {
+    const none = document.createElement("p");
+    none.className = "tree-empty";
+    none.setAttribute("role", "status");
+    none.textContent = 'No folders or decks match "' + searchQuery + '".';
+    folderTree.appendChild(none);
+    searchStatus.textContent = "No matches";
+  } else {
+    searchStatus.textContent = searching
+      ? plural(shownFolders, "folder") + " and " + plural(shownDecks, "deck") + " shown"
+      : "";
+  }
 
   if (focusKey) {
     const keyed = folderTree.querySelectorAll("[data-key]");
@@ -403,6 +470,31 @@ function renderSidebar() {
     }
   }
 }
+
+// ---------- Sidebar search ----------
+function setSearch(value) {
+  searchInput.value = value;
+  searchQuery = value.trim();
+  searchClear.classList.toggle("hidden", value === "");
+  renderSidebar();
+}
+
+searchInput.addEventListener("input", function () { setSearch(searchInput.value); });
+searchInput.addEventListener("keydown", function (e) {
+  if (e.key === "Escape" && searchInput.value !== "") {
+    e.preventDefault();
+    e.stopPropagation();
+    setSearch("");
+  } else if (e.key === "Enter") {
+    // Enter opens the first deck in the results, if there is one.
+    const first = folderTree.querySelector(".deck-row .row-main");
+    if (first) first.click();
+  }
+});
+searchClear.addEventListener("click", function () {
+  setSearch("");
+  searchInput.focus();
+});
 
 function selectDeck(id) {
   data.currentDeckId = id;
