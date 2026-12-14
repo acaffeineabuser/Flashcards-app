@@ -96,7 +96,7 @@ function saveData() {
 let data = loadData();
 let queue = [];          // card ids still to study this round
 let showingBack = false;
-let editingId = null;
+let editing = false;   // true while the edit view is open
 let emptyAction = null;
 
 function findDeck(id) {
@@ -148,7 +148,6 @@ const moveSelect = $("moveSelect");
 const deckView = $("deckView");
 const emptyState = $("emptyState");
 const studyView = $("studyView");
-const manageView = $("manageView");
 const cardEl = $("card");
 const cardLabel = $("cardLabel");
 const cardText = $("cardText");
@@ -165,9 +164,10 @@ const midnightToggle = $("midnightToggle");
 const darkToggle = $("darkToggle");
 const intervalValues = document.querySelectorAll(".interval-input");
 const intervalUnits = document.querySelectorAll(".interval-unit");
-const cardForm = $("cardForm");
-const frontInput = $("frontInput");
-const backInput = $("backInput");
+const editView = $("editView");
+const editBtn = $("editBtn");
+const editList = $("editList");
+const addCardBtn = $("addCardBtn");
 
 const dialogEl = $("dialog");
 const dialogForm = $("dialogForm");
@@ -348,7 +348,7 @@ function renderSidebar() {
 
       const dcount = document.createElement("span");
       dcount.className = "row-count";
-      dcount.textContent = String(deck.cards.length);
+      dcount.textContent = String(liveCards(deck).length);
       dmain.appendChild(dcount);
 
       dmain.addEventListener("click", function () { selectDeck(deck.id); });
@@ -399,7 +399,7 @@ function renderSidebar() {
 function selectDeck(id) {
   data.currentDeckId = id;
   saveData();
-  cancelEdit();
+  closeEditor();
   startSession();
   renderAll();
   closeSidebar();
@@ -441,7 +441,7 @@ async function deleteFolder(folder) {
   data.folders = data.folders.filter(function (f) { return f.id !== folder.id; });
   ensureCurrent();
   saveData();
-  cancelEdit();
+  closeEditor();
   startSession();
   renderAll();
 }
@@ -459,7 +459,7 @@ async function addDeck(folder) {
   folder.collapsed = false;
   data.currentDeckId = deck.id;
   saveData();
-  cancelEdit();
+  closeEditor();
   startSession();
   renderAll();
   closeSidebar();
@@ -488,7 +488,7 @@ async function deleteDeck(folder, deck) {
   folder.decks = folder.decks.filter(function (d) { return d.id !== deck.id; });
   ensureCurrent();
   saveData();
-  cancelEdit();
+  closeEditor();
   startSession();
   renderAll();
 }
@@ -502,9 +502,10 @@ function renderMain() {
 
   deckView.classList.toggle("hidden", !hasDeck);
   emptyState.classList.toggle("hidden", hasDeck);
-  $("moveWrap").classList.toggle("hidden", !hasDeck);
+  editBtn.classList.toggle("hidden", !hasDeck);
 
   if (!hasDeck) {
+    editing = false;
     deckTitle.textContent = "Flashcards";
     document.title = "Flashcards";
     if (data.folders.length === 0) {
@@ -554,26 +555,24 @@ moveSelect.addEventListener("change", function () {
 function renderAll() {
   renderSidebar();
   renderMain();
-  renderManage();
+  renderMode();
+  renderEditor();
   renderStudy();
 }
-
-// ---------- Tabs ----------
-function showTab(name) {
-  const study = name === "study";
-  studyView.classList.toggle("hidden", !study);
-  manageView.classList.toggle("hidden", study);
-  $("tabStudy").classList.toggle("active", study);
-  $("tabManage").classList.toggle("active", !study);
-}
-
-$("tabStudy").addEventListener("click", function () { showTab("study"); });
-$("tabManage").addEventListener("click", function () { showTab("manage"); });
 
 // ---------- Study ----------
 // Every card remembers when it is next due (card.due, in milliseconds).
 // A card with no due time is new and counts as due right now.
 // The queue holds the ids of the cards that are due, in the order they will show.
+
+// A card needs text on both sides to be studied.
+function isComplete(card) {
+  return card.front.trim() !== "" && card.back.trim() !== "";
+}
+
+function liveCards(deck) {
+  return deck.cards.filter(isComplete);
+}
 
 // The time the person picked for this card, or 0 for a card with no review time.
 function pickedDueAt(card) {
@@ -624,7 +623,7 @@ function formatWait(ms) {
 function nextDueMs(deck) {
   const now = Date.now();
   let next = Infinity;
-  deck.cards.forEach(function (c) {
+  liveCards(deck).forEach(function (c) {
     const d = dueAt(c);
     if (d > now && d < next) next = d;
   });
@@ -633,7 +632,7 @@ function nextDueMs(deck) {
 
 function startSession() {
   const deck = currentDeck();
-  const ids = deck ? deck.cards.filter(isDue).map(function (c) { return c.id; }) : [];
+  const ids = deck ? liveCards(deck).filter(isDue).map(function (c) { return c.id; }) : [];
   queue = $("shuffleBox").checked ? shuffle(ids) : ids;
   showingBack = false;
   renderStudy();
@@ -645,7 +644,7 @@ function refreshQueue() {
   const deck = currentDeck();
   if (!deck) return false;
   const known = new Set(queue);
-  const fresh = deck.cards
+  const fresh = liveCards(deck)
     .filter(function (c) { return isDue(c) && !known.has(c.id); })
     .sort(function (a, b) { return dueAt(a) - dueAt(b); });
   fresh.forEach(function (c) { queue.push(c.id); });
@@ -655,7 +654,7 @@ function refreshQueue() {
 function currentCard() {
   const deck = currentDeck();
   if (!deck || queue.length === 0) return null;
-  return deck.cards.find(function (c) { return c.id === queue[0]; }) || null;
+  return liveCards(deck).find(function (c) { return c.id === queue[0]; }) || null;
 }
 
 function renderStudy() {
@@ -666,8 +665,8 @@ function renderStudy() {
 
   if (!deck) return;
 
-  const total = deck.cards.length;
-  const scheduled = deck.cards.filter(function (c) { return !isDue(c); }).length;
+  const total = liveCards(deck).length;
+  const scheduled = liveCards(deck).filter(function (c) { return !isDue(c); }).length;
   const card = currentCard();
 
   barFill.style.width = (total > 0 ? (scheduled / total) * 100 : 0) + "%";
@@ -675,7 +674,7 @@ function renderStudy() {
   if (total === 0) {
     progressEl.textContent = "";
     cardLabel.textContent = "";
-    cardText.textContent = "This deck has no cards yet. Open the Cards tab to add some.";
+    cardText.textContent = "This deck has no cards yet. Select Edit to add some.";
     flipBtn.classList.add("hidden");
     return;
   }
@@ -737,7 +736,7 @@ function tick() {
 async function resetSchedule() {
   const deck = currentDeck();
   if (!deck) return;
-  const waiting = deck.cards.filter(function (c) { return !isDue(c); }).length;
+  const waiting = liveCards(deck).filter(function (c) { return !isDue(c); }).length;
   if (waiting === 0) {
     startSession();
     return;
@@ -790,115 +789,253 @@ document.addEventListener("keydown", function (e) {
   }
 });
 
-// ---------- Cards tab ----------
-function renderManage() {
-  const deck = currentDeck();
-  const list = $("cardList");
-  list.innerHTML = "";
-  if (!deck) return;
+// ---------- Edit view ----------
+// The Edit button swaps the study screen for a list of every card in the deck.
+// Each card's front and back can be changed in place, and changes save as you type.
+let editDeckId = null;   // the deck the edit view is showing
+let saveTimer = null;
 
-  $("cardCount").textContent = deck.cards.length + (deck.cards.length === 1 ? " card" : " cards");
+function editDeck() {
+  const found = editDeckId ? findDeck(editDeckId) : null;
+  return found ? found.deck : null;
+}
 
-  deck.cards.forEach(function (card) {
-    const li = document.createElement("li");
+function isBlank(card) {
+  return card.front.trim() === "" && card.back.trim() === "";
+}
 
-    const texts = document.createElement("div");
-    texts.className = "texts";
-    const front = document.createElement("div");
-    front.className = "front-text";
-    front.textContent = card.front;
-    const back = document.createElement("div");
-    back.className = "back-text";
-    back.textContent = card.back;
-    texts.appendChild(front);
-    texts.appendChild(back);
-
-    const actions = document.createElement("div");
-    actions.className = "item-actions";
-
-    const editBtn = document.createElement("button");
-    editBtn.type = "button";
-    editBtn.className = "btn small";
-    editBtn.textContent = "Edit";
-    editBtn.addEventListener("click", function () { startEdit(card.id); });
-
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn small danger";
-    delBtn.textContent = "Delete";
-    delBtn.addEventListener("click", function () { deleteCard(card.id); });
-
-    actions.appendChild(editBtn);
-    actions.appendChild(delBtn);
-    li.appendChild(texts);
-    li.appendChild(actions);
-    list.appendChild(li);
+// Cards with no text on either side are leftovers from "Add flashcard"; drop them.
+function pruneBlankCards() {
+  let changed = false;
+  data.folders.forEach(function (folder) {
+    folder.decks.forEach(function (deck) {
+      const kept = deck.cards.filter(function (c) { return !isBlank(c); });
+      if (kept.length !== deck.cards.length) {
+        deck.cards = kept;
+        changed = true;
+      }
+    });
   });
+  if (changed) saveData();
 }
 
-function startEdit(id) {
-  const deck = currentDeck();
-  const card = deck ? deck.cards.find(function (c) { return c.id === id; }) : null;
-  if (!card) return;
-  editingId = id;
-  frontInput.value = card.front;
-  backInput.value = card.back;
-  $("saveCardBtn").textContent = "Save changes";
-  $("cancelEditBtn").classList.remove("hidden");
-  frontInput.focus();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+function queueSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushSave, 300);
 }
 
-function cancelEdit() {
-  editingId = null;
-  cardForm.reset();
-  $("saveCardBtn").textContent = "Add card";
-  $("cancelEditBtn").classList.add("hidden");
-}
-
-async function deleteCard(id) {
-  const deck = currentDeck();
-  if (!deck) return;
-  const ok = await openDialog({
-    title: "Delete card?",
-    message: "This card will be removed from the deck.",
-    okLabel: "Delete card",
-    danger: true
-  });
-  if (!ok) return;
-  deck.cards = deck.cards.filter(function (c) { return c.id !== id; });
-  if (editingId === id) cancelEdit();
+function flushSave() {
+  if (saveTimer === null) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
   saveData();
   renderSidebar();
-  renderManage();
-  startSession();
 }
 
-cardForm.addEventListener("submit", function (e) {
-  e.preventDefault();
+function saveNow() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  saveData();
+  renderSidebar();
+}
+
+function autosize(textarea) {
+  textarea.style.height = "auto";
+  textarea.style.height = (textarea.scrollHeight + 2) + "px";
+}
+
+function updateRowWarning(li, card) {
+  const hasFront = card.front.trim() !== "";
+  const hasBack = card.back.trim() !== "";
+  li.querySelector(".edit-warn").classList.toggle("hidden", hasFront === hasBack);
+}
+
+function buildCardRow(card, number) {
+  const li = document.createElement("li");
+  li.className = "edit-card";
+  li.dataset.id = card.id;
+
+  const head = document.createElement("div");
+  head.className = "edit-card-head";
+  const title = document.createElement("span");
+  title.textContent = "Card " + number;
+  head.appendChild(title);
+  head.appendChild(iconButton("trash", "Delete card " + number, function () { removeCard(card.id); }));
+  li.appendChild(head);
+
+  const sides = document.createElement("div");
+  sides.className = "edit-sides";
+  [["front", "Front"], ["back", "Back"]].forEach(function (pair) {
+    const side = pair[0];
+    const field = document.createElement("div");
+    field.className = "edit-field";
+
+    const id = "edit-" + card.id + "-" + side;
+    const label = document.createElement("label");
+    label.htmlFor = id;
+    label.textContent = pair[1];
+
+    const textarea = document.createElement("textarea");
+    textarea.id = id;
+    textarea.rows = 2;
+    textarea.dataset.side = side;
+    textarea.value = card[side];
+    textarea.setAttribute("aria-label", pair[1] + " of card " + number);
+
+    field.appendChild(label);
+    field.appendChild(textarea);
+    sides.appendChild(field);
+  });
+  li.appendChild(sides);
+
+  const warn = document.createElement("p");
+  warn.className = "edit-warn hidden";
+  warn.textContent = "Add text to both sides for this card to appear when you study.";
+  li.appendChild(warn);
+
+  updateRowWarning(li, card);
+  return li;
+}
+
+function renderMode() {
+  studyView.classList.toggle("hidden", editing);
+  editView.classList.toggle("hidden", !editing);
+  editBtn.textContent = editing ? "Done" : "Edit";
+  editBtn.classList.toggle("primary", editing);
+}
+
+function renderEditor() {
+  const deck = editDeck();
+  if (!editing || !deck) return;
+
+  editList.innerHTML = "";
+  deck.cards.forEach(function (card, i) {
+    editList.appendChild(buildCardRow(card, i + 1));
+  });
+  $("cardCount").textContent = plural(deck.cards.length, "card");
+  editList.querySelectorAll("textarea").forEach(autosize);
+}
+
+function openEditor() {
   const deck = currentDeck();
   if (!deck) return;
+  editing = true;
+  editDeckId = deck.id;
+  renderMode();
+  renderEditor();
+}
 
-  const front = frontInput.value.trim();
-  const back = backInput.value.trim();
-  if (!front || !back) return;
+// Leaves the edit view and tidies up. Safe to call when it is not open.
+function closeEditor() {
+  if (!editing) return;
+  editing = false;
 
-  if (editingId) {
-    const card = deck.cards.find(function (c) { return c.id === editingId; });
-    if (card) { card.front = front; card.back = back; }
-  } else {
-    deck.cards.push({ id: uid(), front: front, back: back });
+  const deck = editDeck();
+  if (deck) {
+    deck.cards.forEach(function (c) {
+      c.front = c.front.trim();
+      c.back = c.back.trim();
+    });
+    deck.cards = deck.cards.filter(function (c) { return !isBlank(c); });
+  }
+  editDeckId = null;
+
+  saveNow();
+  renderMode();
+}
+
+function addCard() {
+  const deck = editDeck();
+  if (!deck) return;
+
+  const card = { id: uid(), front: "", back: "" };
+  deck.cards.push(card);
+  queueSave();
+
+  const row = buildCardRow(card, deck.cards.length);
+  editList.appendChild(row);
+  $("cardCount").textContent = plural(deck.cards.length, "card");
+  row.querySelectorAll("textarea").forEach(autosize);
+  row.querySelector("textarea").focus();
+  row.scrollIntoView({ block: "nearest" });
+}
+
+async function removeCard(id) {
+  const deck = editDeck();
+  if (!deck) return;
+  const card = deck.cards.find(function (c) { return c.id === id; });
+  if (!card) return;
+
+  if (!isBlank(card)) {
+    const ok = await openDialog({
+      title: "Delete card?",
+      message: "This card will be removed from the deck.",
+      okLabel: "Delete card",
+      danger: true
+    });
+    if (!ok) return;
   }
 
-  saveData();
-  cancelEdit();
-  renderSidebar();
-  renderManage();
-  startSession();
-  frontInput.focus();
+  deck.cards = deck.cards.filter(function (c) { return c.id !== id; });
+  saveNow();
+  renderEditor();
+  addCardBtn.focus();
+}
+
+// Typing in any field updates that card.
+editList.addEventListener("input", function (e) {
+  const textarea = e.target;
+  if (textarea.tagName !== "TEXTAREA") return;
+  const li = textarea.closest(".edit-card");
+  const deck = editDeck();
+  const card = deck && li ? deck.cards.find(function (c) { return c.id === li.dataset.id; }) : null;
+  if (!card) return;
+
+  card[textarea.dataset.side] = textarea.value;
+  autosize(textarea);
+  updateRowWarning(li, card);
+  queueSave();
 });
 
-$("cancelEditBtn").addEventListener("click", cancelEdit);
+// Leaving a field removes stray spaces and blank lines around the text.
+editList.addEventListener("focusout", function (e) {
+  const textarea = e.target;
+  if (textarea.tagName !== "TEXTAREA") return;
+  const li = textarea.closest(".edit-card");
+  const deck = editDeck();
+  const card = deck && li ? deck.cards.find(function (c) { return c.id === li.dataset.id; }) : null;
+  if (!card) return;
+
+  const trimmed = textarea.value.trim();
+  if (trimmed !== textarea.value) {
+    textarea.value = trimmed;
+    card[textarea.dataset.side] = trimmed;
+    autosize(textarea);
+    updateRowWarning(li, card);
+    queueSave();
+  }
+});
+
+addCardBtn.addEventListener("click", addCard);
+
+editBtn.addEventListener("click", function () {
+  if (editing) {
+    closeEditor();
+    startSession();
+  } else {
+    openEditor();
+  }
+});
+
+// Make sure the last keystrokes are saved when the page is closed or hidden.
+window.addEventListener("pagehide", flushSave);
+document.addEventListener("visibilitychange", function () {
+  if (document.hidden) flushSave();
+});
+
+window.addEventListener("resize", function () {
+  if (editing) editList.querySelectorAll("textarea").forEach(autosize);
+});
 
 // ---------- Backup ----------
 $("exportBtn").addEventListener("click", function () {
@@ -950,7 +1087,7 @@ $("importFile").addEventListener("change", function (e) {
     backfillRated();
     ensureCurrent();
     saveData();
-    cancelEdit();
+    closeEditor();
     startSession();
     renderAll();
   };
@@ -1195,5 +1332,6 @@ window.addEventListener("resize", applySidebarWidth);
 applySidebarWidth();
 
 // ---------- Start ----------
+pruneBlankCards();
 startSession();
 renderAll();
