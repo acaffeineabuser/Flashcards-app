@@ -1331,6 +1331,30 @@ resizer.addEventListener("dblclick", function () {
 window.addEventListener("resize", applySidebarWidth);
 applySidebarWidth();
 
+// ---------- Hide / show the whole sidebar (wide screens) ----------
+const SIDE_HIDDEN_KEY = "flashcards-sidebar-hidden";
+const collapseBtn = $("collapseBtn");
+const expandBtn = $("expandBtn");
+
+function setSidebarHidden(hidden, focusAfter) {
+  // Animate only the hide/show itself, never a drag-resize.
+  appEl.classList.add("animating");
+  setTimeout(function () { appEl.classList.remove("animating"); }, 300);
+  if (hidden) document.documentElement.setAttribute("data-side", "hidden");
+  else document.documentElement.removeAttribute("data-side");
+  expandBtn.setAttribute("aria-expanded", "false");
+  collapseBtn.setAttribute("aria-expanded", "true");
+  try {
+    localStorage.setItem(SIDE_HIDDEN_KEY, hidden ? "1" : "0");
+  } catch (e) {
+    // just won't be remembered
+  }
+  if (focusAfter) (hidden ? expandBtn : collapseBtn).focus();
+}
+
+collapseBtn.addEventListener("click", function () { setSidebarHidden(true, true); });
+expandBtn.addEventListener("click", function () { setSidebarHidden(false, true); });
+
 // ---------- Start ----------
 pruneBlankCards();
 startSession();
