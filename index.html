@@ -15,7 +15,7 @@
       if (localStorage.getItem("flashcards-sidebar-hidden") === "1") document.documentElement.setAttribute("data-side", "hidden");
     } catch (e) {}
   </script>
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
   <div class="app">
@@ -29,6 +29,13 @@
         </div>
         <button id="newFolderBtn" type="button" class="btn small">New folder</button>
       </div>
+
+      <div class="sidebar-search">
+        <svg class="search-ico" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="searchInput" type="search" class="search-input" placeholder="Search folders and decks" aria-label="Search folders and decks" autocomplete="off" spellcheck="false">
+        <button id="searchClear" type="button" class="search-clear hidden" aria-label="Clear search" title="Clear search"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <p id="searchStatus" class="sr-only" role="status" aria-live="polite"></p>
 
       <nav id="folderTree" class="tree" aria-label="Folders"></nav>
 
@@ -242,6 +249,6 @@
     </form>
   </dialog>
 
-  <script src="script.js?v=7"></script>
+  <script src="script.js?v=8"></script>
 </body>
 </html>
