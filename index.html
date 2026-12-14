@@ -15,7 +15,7 @@
       if (localStorage.getItem("flashcards-sidebar-hidden") === "1") document.documentElement.setAttribute("data-side", "hidden");
     } catch (e) {}
   </script>
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
   <div class="app">
@@ -120,6 +120,24 @@
                   <span>Folder</span>
                   <select id="moveSelect"></select>
                 </label>
+              </div>
+
+              <div id="formatBar" class="format-bar" role="toolbar" aria-label="Text formatting" aria-controls="editList">
+                <button type="button" class="fmt-btn" data-cmd="bold" title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/></svg></button>
+                <button type="button" class="fmt-btn" data-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic" aria-pressed="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5h8M6 19h8M14 5l-4 14"/></svg></button>
+                <button type="button" class="fmt-btn" data-cmd="underline" title="Underline (Ctrl+U)" aria-label="Underline" aria-pressed="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v7a5 5 0 0 0 10 0V4M5 21h14"/></svg></button>
+                <span class="fmt-sep" aria-hidden="true"></span>
+                <button type="button" class="fmt-btn" data-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list" aria-pressed="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/></svg></button>
+                <span class="fmt-sep" aria-hidden="true"></span>
+                <span class="fmt-menu-wrap">
+                  <button type="button" class="fmt-btn" id="hiliteBtn" data-menu="hilite" title="Highlight" aria-label="Highlight color" aria-haspopup="true" aria-expanded="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l8-8 4 4-8 8H5zM13 7l2-2 4 4-2 2"/></svg><span class="fmt-bar" id="hiliteBar"></span></button>
+                  <div class="fmt-pop hidden" id="hilitePop" role="group" aria-label="Highlight colors"></div>
+                </span>
+                <span class="fmt-menu-wrap">
+                  <button type="button" class="fmt-btn" id="colorBtn" data-menu="color" title="Text color" aria-label="Text color" aria-haspopup="true" aria-expanded="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17L12 4l6 13M8.5 12h7"/></svg><span class="fmt-bar" id="colorBar"></span></button>
+                  <div class="fmt-pop hidden" id="colorPop" role="group" aria-label="Text colors"></div>
+                </span>
+                <span class="fmt-hint" id="fmtHint">Select text in a card to format it.</span>
               </div>
 
               <ul id="editList" class="edit-list"></ul>
@@ -263,6 +281,6 @@
     </form>
   </dialog>
 
-  <script src="script.js?v=9"></script>
+  <script src="script.js?v=10"></script>
 </body>
 </html>
