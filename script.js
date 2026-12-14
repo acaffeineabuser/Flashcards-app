@@ -2,6 +2,13 @@
 const STORAGE_KEY = "flashcards-data-v2";
 const OLD_STORAGE_KEY = "flashcards-data-v1"; // before folders existed
 
+// Rich text settings (used while loading saved data, so they live up here)
+const COLOR_RE = /^(#[0-9a-f]{3}|#[0-9a-f]{6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\))$/i;
+const DROP_TAGS = { script: 1, style: 1, noscript: 1, template: 1, iframe: 1, object: 1, embed: 1, title: 1, head: 1, textarea: 1, select: 1 };
+const MAX_RICH_LENGTH = 50000;
+const INK_COLOR = "rgb(26, 34, 48)";   // the card's normal text colour: not worth storing
+
+
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
@@ -59,7 +66,7 @@ function normalizeData(parsed) {
       version: 2,
       currentDeckId: typeof parsed.currentDeckId === "string" ? parsed.currentDeckId : null,
       folders: parsed.folders.map(function (f) {
-        return { id: f.id, name: f.name, collapsed: !!f.collapsed, decks: cleanImageLists(f.decks) };
+        return { id: f.id, name: f.name, collapsed: !!f.collapsed, decks: cleanRichText(cleanImageLists(f.decks)) };
       })
     };
   }
@@ -68,7 +75,7 @@ function normalizeData(parsed) {
     return {
       version: 2,
       currentDeckId: typeof parsed.currentDeckId === "string" ? parsed.currentDeckId : null,
-      folders: [{ id: uid(), name: "My decks", collapsed: false, decks: cleanImageLists(parsed.decks) }]
+      folders: [{ id: uid(), name: "My decks", collapsed: false, decks: cleanRichText(cleanImageLists(parsed.decks)) }]
     };
   }
 
@@ -421,6 +428,194 @@ function dataURLToBlob(url) {
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Blob([bytes], { type: m[1] });
+}
+
+// ---------- Rich text ----------
+// A card side keeps its plain text in card.front / card.back (used for checks and as the
+// fallback), and, only when it has formatting, a cleaned copy as HTML in card.frontHtml / card.backHtml.
+// Nothing from outside is ever inserted as raw HTML: it is rebuilt element by element
+// from a short list of allowed tags before it is stored or shown.
+function normColor(value) {
+  const v = String(value || "").trim();
+  if (!COLOR_RE.test(v)) return "";
+  const probe = document.createElement("span");
+  probe.style.color = v;
+  return probe.style.color;            // browsers return rgb(r, g, b)
+}
+
+function isBlockTag(tag) { return tag === "div" || tag === "p" || tag === "ul" || tag === "ol" || tag === "li"; }
+
+function cleanChildren(src, out, inList) {
+  const kids = src.childNodes;
+  for (let i = 0; i < kids.length; i++) {
+    const n = kids[i];
+    if (n.nodeType === 3) {
+      const t = n.nodeValue;
+      if (/^\s*$/.test(t) && (t.indexOf("\n") !== -1 || inList)) continue;   // layout whitespace
+      out.appendChild(document.createTextNode(t));
+    } else if (n.nodeType === 1) {
+      cleanElement(n, out, inList);
+    }
+  }
+}
+
+function cleanElement(n, out, inList) {
+  const tag = n.tagName.toLowerCase();
+  if (DROP_TAGS[tag]) return;
+
+  if (tag === "br") { out.appendChild(document.createElement("br")); return; }
+  if (tag === "ul" || tag === "ol") {
+    const ul = document.createElement("ul");
+    cleanChildren(n, ul, true);
+    if (ul.childNodes.length) out.appendChild(ul);
+    return;
+  }
+  if (tag === "li" && inList) {
+    const li = document.createElement("li");
+    cleanChildren(n, li, false);
+    out.appendChild(li);
+    return;
+  }
+  if (isBlockTag(tag)) {                         // div, p, and a stray li
+    const div = document.createElement("div");
+    cleanChildren(n, div, false);
+    out.appendChild(div);
+    return;
+  }
+
+  // Inline: work out the look, then wrap the content in the matching allowed tags.
+  let bold = tag === "b" || tag === "strong";
+  let italic = tag === "i" || tag === "em";
+  let underline = tag === "u";
+  let color = "";
+  let back = "";
+  if (tag === "font" && n.getAttribute("color")) color = normColor(n.getAttribute("color"));
+  if (n.style) {
+    const st = n.style;
+    const weight = st.fontWeight;
+    if (weight === "bold" || weight === "bolder" || parseInt(weight, 10) >= 600) bold = true;
+    if (st.fontStyle === "italic") italic = true;
+    if ((st.textDecorationLine || st.textDecoration || "").indexOf("underline") !== -1) underline = true;
+    if (st.color) color = normColor(st.color);
+    if (st.backgroundColor && st.backgroundColor !== "transparent") back = normColor(st.backgroundColor);
+  }
+  if (color === INK_COLOR) color = "";
+  if (back === "rgba(0, 0, 0, 0)") back = "";
+
+  let target = out;
+  [["b", bold], ["i", italic], ["u", underline]].forEach(function (pair) {
+    if (!pair[1]) return;
+    const el = document.createElement(pair[0]);
+    target.appendChild(el);
+    target = el;
+  });
+  if (color || back) {
+    const span = document.createElement("span");
+    if (color) span.style.color = color;
+    if (back) span.style.backgroundColor = back;
+    target.appendChild(span);
+    target = span;
+  }
+  cleanChildren(n, target, false);
+}
+
+// Removes empty lines at the start and end.
+function trimFragment(frag) {
+  function empty(n) {
+    if (n.nodeType === 3) return /^\s*$/.test(n.nodeValue);
+    if (n.nodeType !== 1) return true;
+    const tag = n.tagName.toLowerCase();
+    if (tag === "br") return true;
+    if (tag === "div") return Array.prototype.every.call(n.childNodes, empty);
+    return false;
+  }
+  while (frag.firstChild && empty(frag.firstChild)) frag.removeChild(frag.firstChild);
+  while (frag.lastChild && empty(frag.lastChild)) frag.removeChild(frag.lastChild);
+  return frag;
+}
+
+// Turns any HTML (or editor contents) into a clean fragment.
+function sanitizeToFragment(html) {
+  const frag = document.createDocumentFragment();
+  if (typeof html !== "string" || html.length > MAX_RICH_LENGTH) return frag;
+  const doc = new DOMParser().parseFromString("<body>" + html + "</body>", "text/html");
+  cleanChildren(doc.body, frag, false);
+  return trimFragment(frag);
+}
+
+function fragmentToHTML(frag) {
+  const box = document.createElement("div");
+  box.appendChild(frag.cloneNode(true));
+  return box.innerHTML;
+}
+
+// Plain text of a clean fragment: line breaks for blocks and <br>, a dash-free "• " for list items.
+function fragmentToText(frag) {
+  let out = "";
+  function newline() { if (out !== "" && out[out.length - 1] !== "\n") out += "\n"; }
+  function walk(node) {
+    for (let i = 0; i < node.childNodes.length; i++) {
+      const n = node.childNodes[i];
+      if (n.nodeType === 3) { out += n.nodeValue; continue; }
+      const tag = n.tagName.toLowerCase();
+      if (tag === "br") { out += "\n"; continue; }
+      if (tag === "li") { newline(); out += "• "; walk(n); newline(); continue; }
+      if (tag === "div" || tag === "ul") { newline(); walk(n); newline(); continue; }
+      walk(n);
+    }
+  }
+  walk(frag);
+  return out.replace(/\n+$/, "");
+}
+
+// Does the fragment contain anything beyond plain lines?
+function hasFormatting(frag) {
+  return !!(frag.querySelector && frag.querySelector("b, i, u, ul, span"));
+}
+
+// Reads an editor's contents into the card: plain text always, HTML only when formatted.
+function storeRich(card, side, html) {
+  const frag = sanitizeToFragment(html);
+  const text = fragmentToText(frag).trim();   // stray spaces at the ends are not kept
+  card[side] = text;
+  if (hasFormatting(frag) && text.trim() !== "") card[side + "Html"] = fragmentToHTML(frag);
+  else delete card[side + "Html"];
+}
+
+// What to put in an editor for a card side.
+function editorHTML(card, side) {
+  const html = card[side + "Html"];
+  if (typeof html === "string" && html !== "") return fragmentToHTML(sanitizeToFragment(html));
+  const lines = card[side].split("\n");
+  return lines.map(function (line) {
+    const div = document.createElement("div");
+    if (line === "") div.appendChild(document.createElement("br"));
+    else div.textContent = line;
+    return div.outerHTML;
+  }).join("");
+}
+
+// Shows a card side in the study view.
+function showRichText(el, card, side) {
+  el.textContent = "";
+  const html = card[side + "Html"];
+  if (typeof html === "string" && html !== "") el.appendChild(sanitizeToFragment(html));
+  else el.textContent = card[side];
+}
+
+// Cleans the HTML copies in data that was loaded or imported.
+function cleanRichText(decks) {
+  decks.forEach(function (d) {
+    d.cards.forEach(function (c) {
+      ["front", "back"].forEach(function (side) {
+        const key = side + "Html";
+        if (!(key in c)) return;
+        if (typeof c[key] !== "string") { delete c[key]; return; }
+        storeRich(c, side, c[key]);
+      });
+    });
+  });
+  return decks;
 }
 
 // ---------- Dialog (naming and confirming) ----------
@@ -1049,7 +1244,7 @@ function renderStudy() {
     }
     progressEl.textContent = (simpleRound > 1 ? "Retry round " + simpleRound + ": " : "") + "Card " + (simplePos + 1) + " of " + count;
     cardLabel.textContent = showingBack ? "Back" : "Front";
-    cardText.textContent = showingBack ? card.back : card.front;
+    showRichText(cardText, card, showingBack ? "back" : "front");
     showCardImages(card);
     if (showingBack) {
       flipBtn.classList.add("hidden");
@@ -1072,7 +1267,7 @@ function renderStudy() {
 
   progressEl.textContent = queue.length + " due now, " + scheduled + " scheduled for later";
   cardLabel.textContent = showingBack ? "Back" : "Front";
-  cardText.textContent = showingBack ? card.back : card.front;
+  showRichText(cardText, card, showingBack ? "back" : "front");
   showCardImages(card);
 
   if (showingBack) {
@@ -1319,11 +1514,6 @@ function saveNow() {
   renderSidebar();
 }
 
-function autosize(textarea) {
-  textarea.style.height = "auto";
-  textarea.style.height = (textarea.scrollHeight + 2) + "px";
-}
-
 function updateRowWarning(li, card) {
   const hasFront = hasSide(card, "front");
   const hasBack = hasSide(card, "back");
@@ -1351,19 +1541,23 @@ function buildCardRow(card, number) {
     field.className = "edit-field";
 
     const id = "edit-" + card.id + "-" + side;
-    const label = document.createElement("label");
-    label.htmlFor = id;
+    const label = document.createElement("div");
+    label.className = "edit-label";
     label.textContent = pair[1];
 
-    const textarea = document.createElement("textarea");
-    textarea.id = id;
-    textarea.rows = 2;
-    textarea.dataset.side = side;
-    textarea.value = card[side];
-    textarea.setAttribute("aria-label", pair[1] + " of card " + number);
+    // A small rich-text box (contenteditable). Plain typing works as before; the toolbar adds formatting.
+    const editor = document.createElement("div");
+    editor.id = id;
+    editor.className = "rich-editor";
+    editor.contentEditable = "true";
+    editor.setAttribute("role", "textbox");
+    editor.setAttribute("aria-multiline", "true");
+    editor.dataset.side = side;
+    editor.innerHTML = editorHTML(card, side);
+    editor.setAttribute("aria-label", pair[1] + " of card " + number);
 
     field.appendChild(label);
-    field.appendChild(textarea);
+    field.appendChild(editor);
 
     const pics = document.createElement("div");
     pics.className = "edit-images";
@@ -1559,11 +1753,11 @@ function renderEditor() {
   if (!editing || !deck) return;
 
   editList.innerHTML = "";
+  if (activeEditor && !activeEditor.isConnected) forgetEditor();
   deck.cards.forEach(function (card, i) {
     editList.appendChild(buildCardRow(card, i + 1));
   });
   $("cardCount").textContent = plural(deck.cards.length, "card");
-  editList.querySelectorAll("textarea").forEach(autosize);
 }
 
 function openEditor() {
@@ -1589,6 +1783,7 @@ function closeEditor() {
     deck.cards = deck.cards.filter(function (c) { return !isBlank(c); });
   }
   editDeckId = null;
+  forgetEditor();
 
   saveNow();
   renderMode();
@@ -1605,8 +1800,7 @@ function addCard() {
   const row = buildCardRow(card, deck.cards.length);
   editList.appendChild(row);
   $("cardCount").textContent = plural(deck.cards.length, "card");
-  row.querySelectorAll("textarea").forEach(autosize);
-  row.querySelector("textarea").focus();
+  row.querySelector(".rich-editor").focus();
   row.scrollIntoView({ block: "nearest" });
 }
 
@@ -1634,37 +1828,186 @@ async function removeCard(id) {
 
 // Typing in any field updates that card.
 editList.addEventListener("input", function (e) {
-  const textarea = e.target;
-  if (textarea.tagName !== "TEXTAREA") return;
-  const li = textarea.closest(".edit-card");
-  const deck = editDeck();
-  const card = deck && li ? deck.cards.find(function (c) { return c.id === li.dataset.id; }) : null;
+  const editor = e.target.closest ? e.target.closest(".rich-editor") : null;
+  if (!editor) return;
+  const li = editor.closest(".edit-card");
+  const card = rowCard(li);
   if (!card) return;
 
-  card[textarea.dataset.side] = textarea.value;
-  autosize(textarea);
+  storeRich(card, editor.dataset.side, editor.innerHTML);
   updateRowWarning(li, card);
   queueSave();
 });
 
-// Leaving a field removes stray spaces and blank lines around the text.
-editList.addEventListener("focusout", function (e) {
-  const textarea = e.target;
-  if (textarea.tagName !== "TEXTAREA") return;
-  const li = textarea.closest(".edit-card");
-  const deck = editDeck();
-  const card = deck && li ? deck.cards.find(function (c) { return c.id === li.dataset.id; }) : null;
-  if (!card) return;
+// Paste and drop bring in plain text only, so nothing odd from other pages gets into a card.
+editList.addEventListener("paste", function (e) {
+  if (!e.target.closest || !e.target.closest(".rich-editor")) return;
+  e.preventDefault();
+  const text = (e.clipboardData || window.clipboardData).getData("text/plain");
+  if (text) document.execCommand("insertText", false, text);
+});
+editList.addEventListener("dragover", function (e) {
+  if (e.target.closest && e.target.closest(".rich-editor")) e.preventDefault();
+});
+editList.addEventListener("drop", function (e) {
+  if (!e.target.closest || !e.target.closest(".rich-editor")) return;
+  e.preventDefault();
+  const text = e.dataTransfer ? e.dataTransfer.getData("text/plain") : "";
+  if (text) document.execCommand("insertText", false, text);
+});
 
-  const trimmed = textarea.value.trim();
-  if (trimmed !== textarea.value) {
-    textarea.value = trimmed;
-    card[textarea.dataset.side] = trimmed;
-    autosize(textarea);
-    updateRowWarning(li, card);
-    queueSave();
+
+// ---- Formatting toolbar ----
+// One toolbar for the whole edit view. It formats whichever card box you last used.
+const formatBar = $("formatBar");
+const fmtButtons = Array.prototype.slice.call(formatBar.querySelectorAll("button"));
+const TEXT_COLORS = [
+  ["Red", "#b3261e"], ["Orange", "#a8520a"], ["Green", "#1f7a4d"],
+  ["Blue", "#1f55b0"], ["Purple", "#7b3fb0"], ["Gray", "#5b667a"], ["Default", ""]
+];
+const HILITE_COLORS = [
+  ["Yellow", "#fff176"], ["Green", "#b9f6ca"], ["Blue", "#b3e5fc"],
+  ["Pink", "#ffc1d9"], ["Orange", "#ffd9a8"], ["None", ""]
+];
+let activeEditor = null;     // the card box that was last used
+let savedRange = null;       // where the cursor or selection was in it
+let lastText = "#b3261e";    // the colour the main buttons apply
+let lastHilite = "#fff176";
+
+function placeSelection() {
+  if (!activeEditor || !activeEditor.isConnected) return false;
+  activeEditor.focus({ preventScroll: true });
+  if (savedRange) {
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(savedRange);
+  }
+  return true;
+}
+
+function runFormat(command, value, useCss) {
+  if (!placeSelection()) return;
+  document.execCommand("styleWithCSS", false, !!useCss);
+  document.execCommand(command, false, value);
+  const sel = window.getSelection();
+  if (sel.rangeCount) savedRange = sel.getRangeAt(0).cloneRange();
+  // make sure the change is stored even if the browser sent no input event
+  activeEditor.dispatchEvent(new Event("input", { bubbles: true }));
+  refreshFormatState();
+}
+
+function refreshFormatState() {
+  const ready = !!activeEditor && activeEditor.isConnected;
+  fmtButtons.forEach(function (b) { b.disabled = !ready; });
+  $("fmtHint").classList.toggle("hidden", ready);
+  if (!ready) return;
+  const inside = document.activeElement === activeEditor;
+  fmtButtons.forEach(function (b) {
+    if (!b.dataset.cmd) return;
+    let on = false;
+    if (inside) { try { on = document.queryCommandState(b.dataset.cmd); } catch (e) { on = false; } }
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.classList.toggle("on", on);
+  });
+}
+
+function closeFormatMenus(except) {
+  ["hilite", "color"].forEach(function (name) {
+    if (name === except) return;
+    $(name + "Pop").classList.add("hidden");
+    $(name + "Btn").setAttribute("aria-expanded", "false");
+  });
+}
+
+function buildPalette(pop, list, onPick) {
+  list.forEach(function (pair) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "swatch" + (pair[1] === "" ? " none" : "");
+    b.title = pair[0];
+    b.setAttribute("aria-label", pair[0]);
+    if (pair[1]) b.style.backgroundColor = pair[1];
+    b.addEventListener("click", function () { onPick(pair[1]); });
+    pop.appendChild(b);
+  });
+}
+
+buildPalette($("colorPop"), TEXT_COLORS, function (color) {
+  runFormat("foreColor", color || "#1a2230", true);
+  if (color) { lastText = color; $("colorBar").style.backgroundColor = color; }
+  closeFormatMenus();
+  $("colorBtn").focus();
+});
+buildPalette($("hilitePop"), HILITE_COLORS, function (color) {
+  runFormat("hiliteColor", color || "transparent", true);
+  if (color) { lastHilite = color; $("hiliteBar").style.backgroundColor = color; }
+  closeFormatMenus();
+  $("hiliteBtn").focus();
+});
+$("colorBar").style.backgroundColor = lastText;
+$("hiliteBar").style.backgroundColor = lastHilite;
+
+// Keep the text selection when a toolbar button is pressed with the mouse.
+formatBar.addEventListener("mousedown", function (e) {
+  if (e.target.closest("button")) e.preventDefault();
+});
+
+formatBar.addEventListener("click", function (e) {
+  const btn = e.target.closest("button");
+  if (!btn || btn.disabled) return;
+  if (btn.dataset.cmd) {
+    closeFormatMenus();
+    runFormat(btn.dataset.cmd, null, false);
+  } else if (btn.dataset.menu) {
+    const pop = $(btn.dataset.menu + "Pop");
+    const open = pop.classList.contains("hidden");
+    closeFormatMenus(btn.dataset.menu);
+    pop.classList.toggle("hidden", !open);
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) pop.querySelector("button").focus();
   }
 });
+
+formatBar.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") {
+    const open = formatBar.querySelector(".fmt-pop:not(.hidden)");
+    if (open) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeFormatMenus();
+      open.parentNode.querySelector("[data-menu]").focus();
+    }
+  }
+});
+
+document.addEventListener("mousedown", function (e) {
+  if (!e.target.closest || !e.target.closest(".fmt-menu-wrap")) closeFormatMenus();
+});
+
+// Remember which box is in use and where the cursor is.
+editList.addEventListener("focusin", function (e) {
+  const editor = e.target.closest ? e.target.closest(".rich-editor") : null;
+  if (!editor) return;
+  activeEditor = editor;
+  refreshFormatState();
+});
+
+document.addEventListener("selectionchange", function () {
+  if (!editing) return;
+  const sel = window.getSelection();
+  if (activeEditor && sel.rangeCount && activeEditor.contains(sel.anchorNode)) {
+    savedRange = sel.getRangeAt(0).cloneRange();
+    refreshFormatState();
+  }
+});
+
+// Leaving the edit view or redrawing the list forgets the box.
+function forgetEditor() {
+  activeEditor = null;
+  savedRange = null;
+  closeFormatMenus();
+  refreshFormatState();
+}
 
 addCardBtn.addEventListener("click", addCard);
 
@@ -1683,9 +2026,6 @@ document.addEventListener("visibilitychange", function () {
   if (document.hidden) flushSave();
 });
 
-window.addEventListener("resize", function () {
-  if (editing) editList.querySelectorAll("textarea").forEach(autosize);
-});
 
 // ---------- Backup ----------
 $("exportBtn").addEventListener("click", async function () {
