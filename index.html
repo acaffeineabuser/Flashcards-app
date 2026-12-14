@@ -46,10 +46,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
           </button>
           <h2 id="deckTitle" class="deck-title"></h2>
-          <label id="moveWrap" class="move">
-            <span>Folder</span>
-            <select id="moveSelect"></select>
-          </label>
+          <button id="editBtn" type="button" class="btn edit-btn">Edit</button>
         </header>
 
         <main>
@@ -62,11 +59,6 @@
 
           <!-- Shown when a deck is selected -->
           <div id="deckView" class="hidden">
-            <div class="tabs">
-              <button id="tabStudy" type="button" class="tab active">Study</button>
-              <button id="tabManage" type="button" class="tab">Cards</button>
-            </div>
-
             <!-- STUDY -->
             <section id="studyView">
               <div class="study-options">
@@ -99,23 +91,22 @@
               <p class="hint">Keyboard: Space flips the card. Then press 1 to 4 to pick a time.</p>
             </section>
 
-            <!-- CARDS -->
-            <section id="manageView" class="hidden">
-              <form id="cardForm">
-                <label for="frontInput">Front</label>
-                <textarea id="frontInput" rows="3" required></textarea>
+            <!-- EDIT -->
+            <section id="editView" class="hidden">
+              <div class="edit-bar">
+                <h3 id="cardCount" class="edit-count"></h3>
+                <label id="moveWrap" class="move">
+                  <span>Folder</span>
+                  <select id="moveSelect"></select>
+                </label>
+              </div>
 
-                <label for="backInput">Back</label>
-                <textarea id="backInput" rows="3" required></textarea>
+              <ul id="editList" class="edit-list"></ul>
 
-                <div class="form-buttons">
-                  <button type="submit" id="saveCardBtn" class="btn primary">Add card</button>
-                  <button type="button" id="cancelEditBtn" class="btn hidden">Cancel</button>
-                </div>
-              </form>
-
-              <h3 id="cardCount" class="list-title"></h3>
-              <ul id="cardList" class="card-list"></ul>
+              <button id="addCardBtn" type="button" class="add-card-btn">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                Add flashcard
+              </button>
             </section>
           </div>
         </main>
