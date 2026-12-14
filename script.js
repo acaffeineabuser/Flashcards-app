@@ -659,6 +659,7 @@ function currentCard() {
 
 function renderStudy() {
   const deck = currentDeck();
+  updateUndoBtn();
 
   intervalWrap.classList.add("hidden");
   flipBtn.classList.remove("hidden");
@@ -709,6 +710,45 @@ function flip() {
   if (fromButton) cardEl.focus({ preventScroll: true });
 }
 
+// ---- Undo: remembers the last ratings so a wrong button can be taken back ----
+const undoBtn = $("undoBtn");
+let undoStack = [];   // newest last: { deckId, cardId, due, rated }
+const UNDO_LIMIT = 30;
+
+// Ratings that can still be undone in the deck on screen.
+function undoEntries() {
+  const deck = currentDeck();
+  if (!deck) return [];
+  return undoStack.filter(function (u) {
+    return u.deckId === deck.id && liveCards(deck).some(function (c) { return c.id === u.cardId; });
+  });
+}
+
+function updateUndoBtn() {
+  undoBtn.disabled = undoEntries().length === 0;
+}
+
+function undo() {
+  const entries = undoEntries();
+  if (entries.length === 0) return;
+  const deck = currentDeck();
+  const entry = entries[entries.length - 1];
+  undoStack.splice(undoStack.indexOf(entry), 1);
+  const card = deck.cards.find(function (c) { return c.id === entry.cardId; });
+
+  // Put the card back exactly as it was before it was rated.
+  if (typeof entry.due === "number") card.due = entry.due; else delete card.due;
+  if (typeof entry.rated === "number") card.rated = entry.rated; else delete card.rated;
+
+  // Show it again right away, on its back, so the right time can be picked.
+  queue = queue.filter(function (id) { return id !== card.id; });
+  queue.unshift(card.id);
+  showingBack = true;
+  saveData();
+  renderStudy();
+  intervalBtns[0].focus({ preventScroll: true });
+}
+
 // Called when the person picks how long until they see this card again.
 function schedule(ms) {
   const card = currentCard();
@@ -716,6 +756,9 @@ function schedule(ms) {
   const active = document.activeElement;
   const fromButton = !!active && active.classList.contains("interval-btn");
   const now = Date.now();
+  const deckNow = currentDeck();
+  undoStack.push({ deckId: deckNow.id, cardId: card.id, due: card.due, rated: card.rated });
+  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
   card.due = now + ms;
   card.rated = now;
   queue.shift();
@@ -748,6 +791,7 @@ async function resetSchedule() {
     danger: true
   });
   if (!ok) return;
+  undoStack = undoStack.filter(function (u) { return u.deckId !== deck.id; });
   deck.cards.forEach(function (c) { delete c.due; delete c.rated; });
   saveData();
   startSession();
@@ -759,6 +803,7 @@ intervalBtns.forEach(function (btn) {
   btn.addEventListener("click", function () { schedule(Number(btn.dataset.ms)); });
 });
 $("resetBtn").addEventListener("click", resetSchedule);
+undoBtn.addEventListener("click", undo);
 $("shuffleBox").addEventListener("change", startSession);
 
 setInterval(tick, 1000);
@@ -778,7 +823,12 @@ document.addEventListener("keydown", function (e) {
   if (e.target === resizer) return;
   if (!currentDeck() || studyView.classList.contains("hidden")) return;
 
-  if (e.key === " " && tag !== "button") {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    undo();
+  } else if (e.ctrlKey || e.metaKey || e.altKey) {
+    return;
+  } else if (e.key === " " && tag !== "button") {
     e.preventDefault();
     flip();
   } else if (e.key === "Enter" && e.target === cardEl) {
@@ -1084,6 +1134,7 @@ $("importFile").addEventListener("change", function (e) {
     if (!ok) return;
 
     data = imported;
+    undoStack = [];
     backfillRated();
     ensureCurrent();
     saveData();
