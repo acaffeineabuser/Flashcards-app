@@ -782,3 +782,75 @@ dialog h4 { margin: 18px 0 4px; font-size: 1rem; }
 .undo-btn svg { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .undo-btn:disabled { opacity: 0.45; cursor: default; }
 .undo-btn:disabled:hover { border-color: var(--line); }
+
+/* ---------- Sidebar search ---------- */
+:root { --mark-bg: #fde68a; --mark-text: #1a2230; }
+:root[data-theme="dark"] { --mark-bg: #6b5410; --mark-text: #fff3c4; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.sidebar-search { position: relative; padding: 0 14px 8px 14px; }
+
+.search-ico {
+  position: absolute;
+  left: 25px;
+  top: 10px;
+  fill: none;
+  stroke: var(--side-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.search-input {
+  width: 100%;
+  padding: 8px 32px 8px 34px;
+  background: var(--bg);
+  color: var(--side-strong);
+  border: 1px solid var(--side-line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.92rem;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.search-input::placeholder { color: var(--side-muted); opacity: 1; }
+.search-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+.search-input::-webkit-search-cancel-button,
+.search-input::-webkit-search-decoration { -webkit-appearance: none; display: none; }
+
+.search-clear {
+  position: absolute;
+  right: 20px;
+  top: 6px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--side-muted);
+  cursor: pointer;
+}
+.search-clear svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.search-clear:hover { background: var(--side-line); color: var(--side-strong); }
+
+.row-name mark {
+  background: var(--mark-bg);
+  color: var(--mark-text);
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.tree-empty[role="status"] { word-break: break-word; }
