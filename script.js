@@ -1861,17 +1861,41 @@ editList.addEventListener("drop", function (e) {
 // One toolbar for the whole edit view. It formats whichever card box you last used.
 const formatBar = $("formatBar");
 const fmtButtons = Array.prototype.slice.call(formatBar.querySelectorAll("button"));
-const TEXT_COLORS = [
-  ["Red", "#b3261e"], ["Orange", "#a8520a"], ["Green", "#1f7a4d"],
-  ["Blue", "#1f55b0"], ["Purple", "#7b3fb0"], ["Gray", "#5b667a"], ["Default", ""]
+// A colour grid: a row of greys from white to black, then ten hues with seven shades each.
+const HUES = [
+  ["Red", 2, 85], ["Orange", 26, 95], ["Yellow", 50, 100], ["Lime", 90, 70], ["Green", 140, 65],
+  ["Teal", 175, 75], ["Blue", 215, 80], ["Indigo", 245, 70], ["Purple", 280, 60], ["Pink", 330, 80]
 ];
-const HILITE_COLORS = [
-  ["Yellow", "#fff176"], ["Green", "#b9f6ca"], ["Blue", "#b3e5fc"],
-  ["Pink", "#ffc1d9"], ["Orange", "#ffd9a8"], ["None", ""]
-];
+const SHADE_LIGHTNESS = [92, 80, 68, 56, 44, 33, 22];   // lightest first
+
+function hslToHex(h, s, l) {
+  s /= 100; l /= 100;
+  const k = function (n) { return (n + h / 30) % 12; };
+  const a = s * Math.min(l, 1 - l);
+  const f = function (n) { return l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); };
+  const hex = function (x) { return ("0" + Math.round(x * 255).toString(16)).slice(-2); };
+  return "#" + hex(f(0)) + hex(f(8)) + hex(f(4));
+}
+
+function colorGrid() {
+  const grays = [];
+  for (let i = 0; i < 10; i++) {
+    const v = Math.round(255 - (255 * i) / 9);
+    const hex = "#" + ("0" + v.toString(16)).slice(-2).repeat(3);
+    grays.push([i === 0 ? "White" : i === 9 ? "Black" : "Gray " + i, hex]);
+  }
+  const rows = [grays];
+  SHADE_LIGHTNESS.forEach(function (light, r) {
+    rows.push(HUES.map(function (hue) {
+      return [hue[0] + " " + (r + 1), hslToHex(hue[1], hue[2], light)];
+    }));
+  });
+  return rows;
+}
+
 let activeEditor = null;     // the card box that was last used
 let savedRange = null;       // where the cursor or selection was in it
-let lastText = "#b3261e";    // the colour the main buttons apply
+let lastText = "#d93025";    // the colour the main buttons apply
 let lastHilite = "#fff176";
 
 function placeSelection() {
@@ -1919,26 +1943,68 @@ function closeFormatMenus(except) {
   });
 }
 
-function buildPalette(pop, list, onPick) {
-  list.forEach(function (pair) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "swatch" + (pair[1] === "" ? " none" : "");
-    b.title = pair[0];
-    b.setAttribute("aria-label", pair[0]);
-    if (pair[1]) b.style.backgroundColor = pair[1];
-    b.addEventListener("click", function () { onPick(pair[1]); });
-    pop.appendChild(b);
+// Builds the grid inside a popover: a "No color" button on top, then the swatches.
+function buildPalette(pop, noneLabel, onPick) {
+  const none = document.createElement("button");
+  none.type = "button";
+  none.className = "fmt-none";
+  none.textContent = noneLabel;
+  none.addEventListener("click", function () { onPick(""); });
+  pop.appendChild(none);
+
+  const grid = document.createElement("div");
+  grid.className = "swatch-grid";
+  grid.setAttribute("role", "group");
+  colorGrid().forEach(function (row, r) {
+    row.forEach(function (pair, c) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "swatch";
+      b.title = pair[0];
+      b.setAttribute("aria-label", pair[0]);
+      b.dataset.row = String(r);
+      b.dataset.col = String(c);
+      b.style.backgroundColor = pair[1];
+      b.dataset.color = pair[1];
+      b.addEventListener("click", function () { onPick(pair[1]); });
+      grid.appendChild(b);
+    });
   });
+  pop.appendChild(grid);
 }
 
-buildPalette($("colorPop"), TEXT_COLORS, function (color) {
+// Arrow keys move around the grid.
+function gridKeys(e) {
+  const sw = e.target.closest ? e.target.closest(".swatch") : null;
+  if (!sw) return;
+  const moves = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] };
+  const m = moves[e.key];
+  if (!m) return;
+  e.preventDefault();
+  const grid = sw.parentNode;
+  const target = grid.querySelector('[data-row="' + (Number(sw.dataset.row) + m[0]) + '"][data-col="' + (Number(sw.dataset.col) + m[1]) + '"]');
+  if (target) target.focus();
+  else if (m[0] === -1) grid.parentNode.querySelector(".fmt-none").focus();
+}
+
+// Keeps a popover on screen.
+function placePopover(pop) {
+  pop.style.transform = "";
+  const r = pop.getBoundingClientRect();
+  let dx = 0;
+  const vw = document.documentElement.clientWidth;
+  if (r.right > vw - 8) dx = vw - 8 - r.right;
+  if (r.left + dx < 8) dx = 8 - r.left;
+  if (dx) pop.style.transform = "translateX(" + Math.round(dx) + "px)";
+}
+
+buildPalette($("colorPop"), "No color", function (color) {
   runFormat("foreColor", color || "#1a2230", true);
   if (color) { lastText = color; $("colorBar").style.backgroundColor = color; }
   closeFormatMenus();
   $("colorBtn").focus();
 });
-buildPalette($("hilitePop"), HILITE_COLORS, function (color) {
+buildPalette($("hilitePop"), "No color", function (color) {
   runFormat("hiliteColor", color || "transparent", true);
   if (color) { lastHilite = color; $("hiliteBar").style.backgroundColor = color; }
   closeFormatMenus();
@@ -1946,6 +2012,8 @@ buildPalette($("hilitePop"), HILITE_COLORS, function (color) {
 });
 $("colorBar").style.backgroundColor = lastText;
 $("hiliteBar").style.backgroundColor = lastHilite;
+$("colorPop").addEventListener("keydown", gridKeys);
+$("hilitePop").addEventListener("keydown", gridKeys);
 
 // Keep the text selection when a toolbar button is pressed with the mouse.
 formatBar.addEventListener("mousedown", function (e) {
@@ -1964,7 +2032,10 @@ formatBar.addEventListener("click", function (e) {
     closeFormatMenus(btn.dataset.menu);
     pop.classList.toggle("hidden", !open);
     btn.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open) pop.querySelector("button").focus();
+    if (open) {
+      placePopover(pop);
+      pop.querySelector("button").focus();
+    }
   }
 });
 
