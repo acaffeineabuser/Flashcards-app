@@ -96,7 +96,10 @@ function saveData() {
 let data = loadData();
 let queue = [];          // card ids still to study this round
 let showingBack = false;
-let simplePos = 0;      // position in the deck while "Skip review times" is on
+let simplePos = 0;      // position in this round while "Skip review times" is on
+let simpleList = [];    // card ids in this round, in deck order
+let simpleResult = [];  // "right" or "wrong" for each card answered so far this round
+let simpleRound = 1;
 let editing = false;   // true while the edit view is open
 let emptyAction = null;
 
@@ -163,7 +166,8 @@ const settingsForm = $("settingsForm");
 const settingsError = $("settingsError");
 const midnightToggle = $("midnightToggle");
 const simpleToggle = $("simpleToggle");
-const nextBtn = $("nextBtn");
+const wrongBtn = $("wrongBtn");
+const rightBtn = $("rightBtn");
 const restartBtn = $("restartBtn");
 const darkToggle = $("darkToggle");
 const intervalValues = document.querySelectorAll(".interval-input");
@@ -635,8 +639,11 @@ function nextDueMs(deck) {
 }
 
 function startSession() {
-  simplePos = 0;
   const deck = currentDeck();
+  simplePos = 0;
+  simpleRound = 1;
+  simpleResult = [];
+  simpleList = deck ? liveCards(deck).map(function (c) { return c.id; }) : [];
   const ids = deck ? liveCards(deck).filter(isDue).map(function (c) { return c.id; }) : [];
   queue = $("shuffleBox").checked ? shuffle(ids) : ids;
   showingBack = false;
@@ -658,7 +665,10 @@ function refreshQueue() {
 
 function currentCard() {
   const deck = currentDeck();
-  if (deck && settings.simpleMode) return liveCards(deck)[simplePos] || null;
+  if (deck && settings.simpleMode) {
+    const id = simpleList[simplePos];
+    return liveCards(deck).find(function (c) { return c.id === id; }) || null;
+  }
   if (!deck || queue.length === 0) return null;
   return liveCards(deck).find(function (c) { return c.id === queue[0]; }) || null;
 }
@@ -669,13 +679,14 @@ function renderStudy() {
 
   intervalWrap.classList.add("hidden");
   flipBtn.classList.remove("hidden");
-  nextBtn.classList.add("hidden");
+  wrongBtn.classList.add("hidden");
+  rightBtn.classList.add("hidden");
   restartBtn.classList.add("hidden");
   $("resetBtn").classList.toggle("hidden", settings.simpleMode);
   $("shuffleBox").disabled = settings.simpleMode;
   $("shuffleBox").title = settings.simpleMode ? "Cards stay in deck order while review times are skipped" : "";
   $("studyHint").textContent = settings.simpleMode
-    ? "Keyboard: Space flips the card. Then press the right arrow for the next card."
+    ? "Keyboard: Space flips the card. Then press the right arrow if you got it right, or the left arrow if you missed it."
     : "Keyboard: Space flips the card. Then press 1 to 4 to pick a time.";
 
   if (!deck) return;
@@ -695,22 +706,31 @@ function renderStudy() {
   }
 
   if (settings.simpleMode) {
-    barFill.style.width = Math.min(100, (simplePos / total) * 100) + "%";
+    const count = simpleList.length;
+    barFill.style.width = (count > 0 ? Math.min(100, (simplePos / count) * 100) : 0) + "%";
     if (!card) {
-      progressEl.textContent = "Done: " + plural(total, "card");
+      const missed = simpleMissedIds();
       cardLabel.textContent = "";
-      cardText.textContent = "You've been through all " + plural(total, "card") + ".";
       flipBtn.classList.add("hidden");
       restartBtn.classList.remove("hidden");
+      if (missed.length === 0) {
+        progressEl.textContent = simpleRound === 1 ? "Done" : "Done after " + simpleRound + " rounds";
+        cardText.textContent = "Every card answered correctly. Nice work.";
+        restartBtn.textContent = "Start over";
+      } else {
+        progressEl.textContent = "Round " + simpleRound + " finished";
+        cardText.textContent = (count - missed.length) + " correct, " + missed.length + " to try again.";
+        restartBtn.textContent = "Retry " + plural(missed.length, "missed card");
+      }
       return;
     }
-    progressEl.textContent = "Card " + (simplePos + 1) + " of " + total;
+    progressEl.textContent = (simpleRound > 1 ? "Retry round " + simpleRound + ": " : "") + "Card " + (simplePos + 1) + " of " + count;
     cardLabel.textContent = showingBack ? "Back" : "Front";
     cardText.textContent = showingBack ? card.back : card.front;
     if (showingBack) {
       flipBtn.classList.add("hidden");
-      nextBtn.textContent = simplePos === total - 1 ? "Finish" : "Next card";
-      nextBtn.classList.remove("hidden");
+      wrongBtn.classList.remove("hidden");
+      rightBtn.classList.remove("hidden");
     }
     return;
   }
@@ -765,20 +785,42 @@ function updateUndoBtn() {
   undoBtn.disabled = settings.simpleMode ? simplePos === 0 : undoEntries().length === 0;
 }
 
-// Skip-review-times mode: Next, and going back one card.
-function simpleNext() {
+// Skip-review-times mode: mark a card right or wrong, and go back one card.
+function simpleMissedIds() {
+  return simpleList.filter(function (id, i) { return simpleResult[i] === "wrong"; });
+}
+
+function markCard(right) {
   if (!settings.simpleMode || !showingBack || !currentCard()) return;
-  const fromButton = document.activeElement === nextBtn;
+  const fromButton = document.activeElement === wrongBtn || document.activeElement === rightBtn;
+  simpleResult[simplePos] = right ? "right" : "wrong";
   simplePos++;
   showingBack = false;
   renderStudy();
-  // The Next button hides again, so keep keyboard focus on the card (or the restart button).
+  // The two buttons hide again, so keep keyboard focus on the card (or the button at the end of a round).
   if (fromButton) (currentCard() ? cardEl : restartBtn).focus({ preventScroll: true });
+}
+
+// After the last card of a round: retry the missed ones, or start over when none were missed.
+function simpleNextRound() {
+  const missed = simpleMissedIds();
+  if (missed.length === 0) {
+    startSession();
+  } else {
+    simpleList = missed;
+    simpleResult = [];
+    simplePos = 0;
+    simpleRound++;
+    showingBack = false;
+    renderStudy();
+  }
+  cardEl.focus({ preventScroll: true });
 }
 
 function simpleBack() {
   if (simplePos === 0) return;
   simplePos--;
+  simpleResult.length = simplePos;   // forget the answer for the card we are returning to
   showingBack = false;
   renderStudy();
   cardEl.focus({ preventScroll: true });
@@ -861,11 +903,9 @@ intervalBtns.forEach(function (btn) {
 });
 $("resetBtn").addEventListener("click", resetSchedule);
 undoBtn.addEventListener("click", undo);
-nextBtn.addEventListener("click", simpleNext);
-restartBtn.addEventListener("click", function () {
-  startSession();
-  cardEl.focus({ preventScroll: true });
-});
+wrongBtn.addEventListener("click", function () { markCard(false); });
+rightBtn.addEventListener("click", function () { markCard(true); });
+restartBtn.addEventListener("click", simpleNextRound);
 $("shuffleBox").addEventListener("change", startSession);
 
 setInterval(tick, 1000);
@@ -896,9 +936,9 @@ document.addEventListener("keydown", function (e) {
   } else if (e.key === "Enter" && e.target === cardEl) {
     e.preventDefault();
     flip();
-  } else if (settings.simpleMode && showingBack && e.key === "ArrowRight" && tag !== "select") {
+  } else if (settings.simpleMode && showingBack && (e.key === "ArrowRight" || e.key === "ArrowLeft") && tag !== "select") {
     e.preventDefault();
-    simpleNext();
+    markCard(e.key === "ArrowRight");
   } else if (!settings.simpleMode && /^[1-4]$/.test(e.key) && showingBack) {
     schedule(Number(intervalBtns[Number(e.key) - 1].dataset.ms));
   }
