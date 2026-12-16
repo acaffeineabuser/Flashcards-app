@@ -15,7 +15,7 @@
       if (localStorage.getItem("flashcards-sidebar-hidden") === "1") document.documentElement.setAttribute("data-side", "hidden");
     } catch (e) {}
   </script>
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
   <div class="app">
@@ -141,6 +141,7 @@
               </div>
 
               <ul id="editList" class="edit-list"></ul>
+              <p id="reorderStatus" class="sr-only" role="status" aria-live="polite"></p>
 
               <button id="addCardBtn" type="button" class="add-card-btn">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -281,6 +282,6 @@
     </form>
   </dialog>
 
-  <script src="script.js?v=10"></script>
+  <script src="script.js?v=11"></script>
 </body>
 </html>
