@@ -1525,6 +1525,15 @@ function buildCardRow(card, number) {
   li.className = "edit-card";
   li.dataset.id = card.id;
 
+  // A small handle at the top of the card: drag it to move the card, or use the arrow keys on it.
+  const grip = document.createElement("button");
+  grip.type = "button";
+  grip.className = "drag-handle";
+  grip.title = "Drag to reorder";
+  grip.setAttribute("aria-label", "Move card " + number + ". Drag it, or press the up and down arrow keys.");
+  grip.innerHTML = '<svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><circle cx="4" cy="2.5" r="1.4"/><circle cx="11" cy="2.5" r="1.4"/><circle cx="18" cy="2.5" r="1.4"/><circle cx="4" cy="7.5" r="1.4"/><circle cx="11" cy="7.5" r="1.4"/><circle cx="18" cy="7.5" r="1.4"/></svg>';
+  li.appendChild(grip);
+
   const head = document.createElement("div");
   head.className = "edit-card-head";
   const title = document.createElement("span");
@@ -2079,6 +2088,132 @@ function forgetEditor() {
   closeFormatMenus();
   refreshFormatState();
 }
+
+
+// ---- Reordering cards ----
+// Dragging the handle lifts the card and slides a gap to where it would land.
+let drag = null;
+
+function announceMove(text) {
+  const el = $("reorderStatus");
+  el.textContent = "";
+  setTimeout(function () { el.textContent = text; }, 30);
+}
+
+function placeGap(y) {
+  const rows = Array.prototype.filter.call(editList.children, function (c) { return c !== drag.li && c !== drag.ph; });
+  let before = null;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i].getBoundingClientRect();
+    if (y < r.top + r.height / 2) { before = rows[i]; break; }
+  }
+  if (drag.ph.nextSibling !== before) editList.insertBefore(drag.ph, before);
+}
+
+function dragAutoScroll() {
+  if (!drag) return;
+  const edge = 90;
+  let step = 0;
+  if (drag.y < edge) step = -Math.ceil((edge - drag.y) / 6);
+  else if (drag.y > window.innerHeight - edge) step = Math.ceil((drag.y - (window.innerHeight - edge)) / 6);
+  if (step) {
+    window.scrollBy(0, step);
+    placeGap(drag.y);
+  }
+}
+
+function endCardDrag(commit) {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  clearInterval(d.timer);
+  document.body.classList.remove("reordering");
+  document.removeEventListener("keydown", dragEsc, true);
+  try { d.grip.releasePointerCapture(d.pid); } catch (e) { /* already released */ }
+
+  const order = Array.prototype.map.call(editList.children, function (c) {
+    return c === d.ph ? d.li.dataset.id : c === d.li ? null : c.dataset.id;
+  }).filter(Boolean);
+  d.ph.remove();
+  d.li.classList.remove("dragging");
+  d.li.style.cssText = "";
+
+  const deck = editDeck();
+  if (!commit || !deck) return;
+  const was = deck.cards.map(function (c) { return c.id; });
+  if (order.join() === was.join()) return;
+
+  const byId = {};
+  deck.cards.forEach(function (c) { byId[c.id] = c; });
+  deck.cards = order.map(function (id) { return byId[id]; });
+  saveNow();
+  renderEditor();
+  const moved = editList.querySelector('.edit-card[data-id="' + d.li.dataset.id + '"] .drag-handle');
+  if (moved) moved.focus({ preventScroll: true });
+  announceMove("Card moved to position " + (order.indexOf(d.li.dataset.id) + 1) + " of " + order.length + ".");
+}
+
+function dragEsc(e) {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    endCardDrag(false);
+  }
+}
+
+editList.addEventListener("pointerdown", function (e) {
+  const grip = e.target.closest ? e.target.closest(".drag-handle") : null;
+  if (!grip || drag) return;
+  if (e.button !== undefined && e.button !== 0) return;
+  e.preventDefault();
+  const li = grip.closest(".edit-card");
+  const rect = li.getBoundingClientRect();
+  const ph = document.createElement("li");
+  ph.className = "edit-placeholder";
+  ph.style.height = rect.height + "px";
+  editList.insertBefore(ph, li);
+  li.classList.add("dragging");
+  li.style.width = rect.width + "px";
+  li.style.left = rect.left + "px";
+  li.style.top = rect.top + "px";
+  drag = { li: li, ph: ph, grip: grip, pid: e.pointerId, offsetY: e.clientY - rect.top, y: e.clientY, timer: null };
+  try { grip.setPointerCapture(e.pointerId); } catch (err) { /* fine without */ }
+  document.body.classList.add("reordering");
+  document.addEventListener("keydown", dragEsc, true);
+  drag.timer = setInterval(dragAutoScroll, 16);
+});
+
+editList.addEventListener("pointermove", function (e) {
+  if (!drag || e.pointerId !== drag.pid) return;
+  drag.y = e.clientY;
+  drag.li.style.top = (e.clientY - drag.offsetY) + "px";
+  placeGap(e.clientY);
+});
+editList.addEventListener("pointerup", function (e) {
+  if (drag && e.pointerId === drag.pid) endCardDrag(true);
+});
+editList.addEventListener("pointercancel", function () { endCardDrag(false); });
+editList.addEventListener("lostpointercapture", function () { if (drag) endCardDrag(true); });
+
+// Keyboard: up and down arrows on the handle move the card one place.
+editList.addEventListener("keydown", function (e) {
+  const grip = e.target.closest ? e.target.closest(".drag-handle") : null;
+  if (!grip || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+  e.preventDefault();
+  const deck = editDeck();
+  const id = grip.closest(".edit-card").dataset.id;
+  const i = deck ? deck.cards.findIndex(function (c) { return c.id === id; }) : -1;
+  const j = i + (e.key === "ArrowUp" ? -1 : 1);
+  if (i < 0 || j < 0 || j >= deck.cards.length) return;
+  const tmp = deck.cards[i];
+  deck.cards[i] = deck.cards[j];
+  deck.cards[j] = tmp;
+  saveNow();
+  renderEditor();
+  const again = editList.querySelector('.edit-card[data-id="' + id + '"] .drag-handle');
+  if (again) again.focus();
+  announceMove("Card moved to position " + (j + 1) + " of " + deck.cards.length + ".");
+});
 
 addCardBtn.addEventListener("click", addCard);
 
