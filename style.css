@@ -1015,3 +1015,45 @@ dialog h4 { margin: 18px 0 4px; font-size: 1rem; }
 }
 
 .fmt-pop { width: max-content; max-width: calc(100vw - 32px); }
+
+/* ---------- Reordering cards ---------- */
+.edit-card { position: relative; }
+.drag-handle {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 22px;
+  padding: 0;
+  background: var(--hover);
+  color: var(--muted);
+  border: 0;
+  border-radius: 6px;
+  cursor: grab;
+  touch-action: none;
+}
+.drag-handle svg { fill: currentColor; }
+.drag-handle:hover { background: var(--border); color: var(--text); }
+.drag-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: none) { .drag-handle { height: 28px; width: 80px; } }
+
+.edit-card.dragging {
+  position: fixed;
+  z-index: 20;
+  margin: 0;
+  box-shadow: var(--shadow), 0 12px 28px rgba(0, 0, 0, 0.22);
+  border-color: var(--accent);
+  opacity: 0.97;
+}
+.edit-card.dragging .drag-handle { cursor: grabbing; }
+.edit-placeholder {
+  list-style: none;
+  border: 2px dashed var(--accent);
+  border-radius: 8px;
+  background: var(--hover);
+}
+body.reordering { user-select: none; cursor: grabbing; }
+body.reordering * { cursor: grabbing !important; }
