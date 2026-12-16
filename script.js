@@ -29,6 +29,12 @@ function defaultData() {
   };
 }
 
+// A deck's star is just true or missing.
+function cleanStars(decks) {
+  decks.forEach(function (d) { if (d.starred !== true) delete d.starred; });
+  return decks;
+}
+
 // Image ids on a card are optional lists of strings. Drop anything else.
 function cleanImageLists(decks) {
   decks.forEach(function (d) {
@@ -66,7 +72,9 @@ function normalizeData(parsed) {
       version: 2,
       currentDeckId: typeof parsed.currentDeckId === "string" ? parsed.currentDeckId : null,
       folders: parsed.folders.map(function (f) {
-        return { id: f.id, name: f.name, collapsed: !!f.collapsed, decks: cleanRichText(cleanImageLists(f.decks)) };
+        const folder = { id: f.id, name: f.name, collapsed: !!f.collapsed, decks: cleanStars(cleanRichText(cleanImageLists(f.decks))) };
+        if (f.starred === true) folder.starred = true;
+        return folder;
       })
     };
   }
@@ -219,6 +227,7 @@ const ICONS = {
   folder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>',
   edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>',
   trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>',
+  star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></svg>',
   plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
 };
 
@@ -687,6 +696,104 @@ $("menuBtn").addEventListener("click", openSidebar);
 scrimEl.addEventListener("click", closeSidebar);
 
 // ---------- Sidebar: folders and decks ----------
+// A star button for a folder or deck. Starred items are also listed under Favorites at the top.
+function starButton(kind, item, favorite) {
+  const on = item.starred === true;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "icon-btn star-btn" + (on ? " on" : "");
+  btn.dataset.key = (favorite ? "fav-star:" : "star:") + kind + ":" + item.id;
+  btn.innerHTML = ICONS.star;
+  btn.setAttribute("aria-pressed", on ? "true" : "false");
+  const label = on ? "Remove " + item.name + " from favorites" : "Add " + item.name + " to favorites";
+  btn.title = on ? "Remove from favorites" : "Add to favorites";
+  btn.setAttribute("aria-label", label);
+  btn.addEventListener("click", function (e) {
+    e.stopPropagation();
+    if (on) delete item.starred; else item.starred = true;
+    saveData();
+    renderSidebar();
+  });
+  return btn;
+}
+
+// Opens a folder in the full list and moves to it.
+function revealFolder(folder) {
+  folder.collapsed = false;
+  saveData();
+  renderSidebar();
+  const keyed = folderTree.querySelectorAll("[data-key]");
+  for (let i = 0; i < keyed.length; i++) {
+    if (keyed[i].dataset.key === "f:" + folder.id) {
+      keyed[i].focus();
+      keyed[i].scrollIntoView({ block: "nearest" });
+      break;
+    }
+  }
+}
+
+// The Favorites list at the top: starred folders first, then starred decks.
+function buildFavorites() {
+  const folders = data.folders.filter(function (f) { return f.starred === true; });
+  const decks = [];
+  data.folders.forEach(function (f) {
+    f.decks.forEach(function (d) { if (d.starred === true) decks.push({ folder: f, deck: d }); });
+  });
+  if (folders.length === 0 && decks.length === 0) return null;
+
+  const box = document.createElement("section");
+  box.className = "favorites";
+  box.setAttribute("aria-labelledby", "favTitle");
+  const title = document.createElement("h2");
+  title.id = "favTitle";
+  title.className = "fav-title";
+  title.textContent = "Favorites";
+  box.appendChild(title);
+
+  folders.forEach(function (folder) {
+    const row = document.createElement("div");
+    row.className = "row fav-row";
+    const main = document.createElement("button");
+    main.type = "button";
+    main.className = "row-main";
+    main.dataset.key = "sf:" + folder.id;
+    main.title = "Show this folder in the list";
+    main.appendChild(iconSpan("folder-ico", ICONS.folder));
+    const name = document.createElement("span");
+    name.className = "row-name";
+    name.textContent = folder.name;
+    main.appendChild(name);
+    main.addEventListener("click", function () { revealFolder(folder); });
+    row.appendChild(main);
+    row.appendChild(starButton("f", folder, true));
+    box.appendChild(row);
+  });
+
+  decks.forEach(function (pair) {
+    const isActive = pair.deck.id === data.currentDeckId;
+    const row = document.createElement("div");
+    row.className = "row fav-row" + (isActive ? " active" : "");
+    const main = document.createElement("button");
+    main.type = "button";
+    main.className = "row-main";
+    main.dataset.key = "sd:" + pair.deck.id;
+    if (isActive) main.setAttribute("aria-current", "true");
+    const name = document.createElement("span");
+    name.className = "row-name";
+    name.textContent = pair.deck.name;
+    main.appendChild(name);
+    const where = document.createElement("span");
+    where.className = "fav-where";
+    where.textContent = pair.folder.name;
+    main.appendChild(where);
+    main.addEventListener("click", function () { selectDeck(pair.deck.id); });
+    row.appendChild(main);
+    row.appendChild(starButton("d", pair.deck, true));
+    box.appendChild(row);
+  });
+  return box;
+}
+
 // Writes text into an element, wrapping the part that matches the search in <mark>.
 function setNameText(el, text) {
   el.textContent = "";
@@ -726,6 +833,10 @@ function renderSidebar() {
   const searching = searchQuery !== "";
   let shownFolders = 0;
   let shownDecks = 0;
+  if (!searching) {
+    const favs = buildFavorites();
+    if (favs) folderTree.appendChild(favs);
+  }
 
   data.folders.forEach(function (folder) {
     const folderMatches = searching && matchesSearch(folder.name);
@@ -768,6 +879,7 @@ function renderSidebar() {
     actions.appendChild(iconButton("trash", "Delete folder", function () { deleteFolder(folder); }));
 
     row.appendChild(main);
+    row.appendChild(starButton("f", folder, false));
     row.appendChild(actions);
     group.appendChild(row);
 
@@ -805,6 +917,7 @@ function renderSidebar() {
       dactions.appendChild(iconButton("trash", "Delete deck", function () { deleteDeck(folder, deck); }));
 
       drow.appendChild(dmain);
+      drow.appendChild(starButton("d", deck, false));
       drow.appendChild(dactions);
       list.appendChild(drow);
     });
@@ -860,11 +973,16 @@ function renderSidebar() {
   }
 
   if (focusKey) {
+    // A starred item's Favorites row can disappear; then focus goes to the same item in the list.
+    const tries = [focusKey];
+    if (focusKey.indexOf("fav-star:") === 0) tries.push("star:" + focusKey.slice(9));
     const keyed = folderTree.querySelectorAll("[data-key]");
-    for (let i = 0; i < keyed.length; i++) {
-      if (keyed[i].dataset.key === focusKey) {
-        keyed[i].focus();
-        break;
+    outer: for (let t = 0; t < tries.length; t++) {
+      for (let i = 0; i < keyed.length; i++) {
+        if (keyed[i].dataset.key === tries[t]) {
+          keyed[i].focus();
+          break outer;
+        }
       }
     }
   }
