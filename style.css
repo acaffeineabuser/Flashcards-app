@@ -1057,3 +1057,36 @@ dialog h4 { margin: 18px 0 4px; font-size: 1rem; }
 }
 body.reordering { user-select: none; cursor: grabbing; }
 body.reordering * { cursor: grabbing !important; }
+
+/* ---------- Favorites ---------- */
+.star-btn { display: none; color: var(--side-muted); width: 26px; height: 26px; flex: none; }
+.star-btn svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.star-btn:hover { background: var(--side-line); color: var(--side-strong); }
+.row:hover .star-btn, .row:focus-within .star-btn, .star-btn.on { display: grid; }
+.star-btn.on { color: var(--warn); }
+.star-btn.on svg { fill: currentColor; }
+@media (hover: none) { .star-btn { display: grid; } }
+
+.favorites { margin: 0 0 10px; padding: 0 0 10px; border-bottom: 1px solid var(--side-line); }
+.fav-title {
+  margin: 2px 8px 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--side-muted);
+}
+.fav-row .row-main { padding: 6px 8px; font-size: 0.95rem; }
+.fav-row.active { background: var(--side-active); box-shadow: inset 3px 0 0 var(--rule-red); }
+.fav-row.active .row-main { color: var(--side-strong); font-weight: 600; }
+.fav-where {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  color: var(--side-muted);
+}
+.fav-row .row-main .folder-ico { display: grid; }
